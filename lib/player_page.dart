@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -19,19 +20,100 @@ class PlayerPage extends StatefulWidget {
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   late final Player _player = Player();
-  late final VideoController _controller = VideoController(_player);
+  // On Windows pin the zero-copy D3D11VA decoder. The default `auto`
+  // can pick a copy-back path (d3d11va-copy / dxva2-copy) that uploads
+  // every frame through the GPU again and drops frames on weaker GPUs.
+  // Other platforms keep their platform default (Android: mediacodec).
+  late final VideoController _controller = VideoController(
+    _player,
+    configuration: VideoControllerConfiguration(
+      hwdec: Platform.isWindows ? 'd3d11va' : null,
+    ),
+  );
 
   PlaybackSource? _source;
   String? _error;
   bool _started = false;
   Timer? _progressTimer;
   double _rate = 1.0;
+  StreamSubscription<String>? _errorSub;
+  bool _showStats = false;
+  Timer? _statsTimer;
+  Map<String, String> _stats = const {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // libmpv reports open/decode failures asynchronously; without this
+    // a dead remote .strm just shows a black screen forever.
+    _errorSub = _player.stream.error.listen((e) {
+      if (mounted && e.isNotEmpty) setState(() => _error = '播放失败：$e');
+    });
     _init();
+  }
+
+  /// Low-cost rendering + network cache tuning. The expensive defaults
+  /// (high-quality scalers, debanding) buy little on a TV-distance
+  /// picture but can saturate an integrated GPU and drop frames.
+  Future<void> _applyMpvTuning() async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    const props = {
+      'scale': 'bilinear',
+      'cscale': 'bilinear',
+      'dscale': 'bilinear',
+      'deband': 'no',
+      'interpolation': 'no',
+      'cache': 'yes',
+      'demuxer-max-bytes': '64MiB',
+      'demuxer-max-back-bytes': '32MiB',
+      'network-timeout': '30',
+    };
+    for (final e in props.entries) {
+      try {
+        await platform.setProperty(e.key, e.value);
+      } catch (_) {
+        // Tuning is best-effort; an unsupported property must not
+        // block playback.
+      }
+    }
+  }
+
+  Future<void> _refreshStats() async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    const keys = [
+      'hwdec-current',
+      'video-codec',
+      'width',
+      'height',
+      'container-fps',
+      'frame-drop-count',
+      'decoder-frame-drop-count',
+      'demuxer-cache-duration',
+    ];
+    final next = <String, String>{};
+    for (final k in keys) {
+      try {
+        next[k] = await platform.getProperty(k);
+      } catch (_) {
+        next[k] = '-';
+      }
+    }
+    if (mounted && _showStats) setState(() => _stats = next);
+  }
+
+  void _toggleStats() {
+    setState(() => _showStats = !_showStats);
+    _statsTimer?.cancel();
+    if (_showStats) {
+      _refreshStats();
+      _statsTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _refreshStats(),
+      );
+    }
   }
 
   Future<void> _init() async {
@@ -39,6 +121,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final source = await widget.api.playbackInfo(widget.item.id);
       if (!mounted) return;
       _source = source;
+      await _applyMpvTuning();
       final start = widget.item.hasResume ? widget.item.resumePosition : null;
       await _player.open(Media(source.streamUrl, start: start), play: true);
       _started = true;
@@ -79,6 +162,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
+    _statsTimer?.cancel();
+    _errorSub?.cancel();
     final source = _source;
     if (source != null && _started) {
       // Fire-and-forget: dispose() cannot await, and the report is
@@ -266,6 +351,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   tooltip: '倍速',
                   onPressed: _source == null ? null : _showRateMenu,
                 ),
+                IconButton(
+                  icon: Icon(
+                    Icons.info_outline,
+                    color: _showStats ? Colors.tealAccent : Colors.white,
+                  ),
+                  tooltip: '播放诊断',
+                  onPressed: _toggleStats,
+                ),
               ],
             ),
             Expanded(
@@ -305,6 +398,29 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           const Center(
                             child: CircularProgressIndicator(
                               color: Colors.white,
+                            ),
+                          ),
+                        if (_showStats)
+                          Positioned(
+                            left: 12,
+                            top: 12,
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              color: Colors.black54,
+                              child: Text(
+                                '硬解: ${_stats['hwdec-current'] ?? '-'}\n'
+                                '编码: ${_stats['video-codec'] ?? '-'} '
+                                '${_stats['width'] ?? '-'}x${_stats['height'] ?? '-'} '
+                                '@${_stats['container-fps'] ?? '-'}fps\n'
+                                '掉帧: 渲染 ${_stats['frame-drop-count'] ?? '-'} / '
+                                '解码 ${_stats['decoder-frame-drop-count'] ?? '-'}\n'
+                                '缓存: ${_stats['demuxer-cache-duration'] ?? '-'}s',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  height: 1.5,
+                                ),
+                              ),
                             ),
                           ),
                       ],
