@@ -224,16 +224,19 @@ class EmbyApi {
         .toList();
   }
 
-  /// Items directly under a library view.
+  /// Items under a library view.
   ///
-  /// `Recursive=true` is intentionally NOT set: with a library ParentId,
-  /// non-recursive listing returns the top-level movies/series (folders
-  /// such as box sets would need extra handling, out of MVP scope), and
-  /// it avoids flattening every episode into the poster wall.
+  /// `Recursive=true` is required: a view's direct children are folders,
+  /// not Movie/Series items, so a non-recursive query filtered by
+  /// IncludeItemTypes returns nothing (verified against a real server).
+  /// Episodes stay out because they are not in IncludeItemTypes.
+  /// `Video` covers loose video files that Emby did not identify as a
+  /// movie or series.
   Future<List<MediaItem>> items(String parentId) async {
     final j = await _getJson('/Users/${session.userId}/Items', {
       'ParentId': parentId,
-      'IncludeItemTypes': 'Movie,Series',
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Series,Video',
       'Fields': 'Overview,UserData',
       'SortBy': 'SortName',
       'SortOrder': 'Ascending',
