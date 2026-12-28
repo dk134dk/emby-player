@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Directory, File, Platform;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'emby_api.dart';
@@ -2704,9 +2705,25 @@ class _SettingsPageState extends State<SettingsPage> {
         _subBgColor = subBg ?? '000000';
         _subBgOpacity = subBgOpacity ?? 0;
       });
+      final fontFile = await PortableStore.getString('sub_font_file');
+      if (fontFile != null && fontFile.isNotEmpty) {
+        await _registerCustomFont(fontFile);
+        if (mounted) setState(() => _subFont = 'CustomSubFont');
+      }
     }();
   }
 
+
+  Future<void> _registerCustomFont(String path) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+      final loader = FontLoader('CustomSubFont')
+        ..addFont(Future.value(ByteData.sublistView(bytes)));
+      await loader.load();
+    } catch (_) {
+      // Invalid font file; preview falls back to system font.
+    }
+  }
 
   Future<void> _browseFont() async {
     final result = await FilePicker.platform.pickFiles(
@@ -2732,7 +2749,8 @@ class _SettingsPageState extends State<SettingsPage> {
         .replaceFirst(RegExp(r'\.(ttf|otf|ttc)$'), '');
     await PortableStore.setValue('sub_font_file', fontPath);
     await PortableStore.setValue('sub_font', family);
-    if (mounted) setState(() => _subFont = family);
+    await _registerCustomFont(fontPath);
+    if (mounted) setState(() => _subFont = 'CustomSubFont');
   }
 
   /// Inline segmented choice: options are always visible as chips,

@@ -335,7 +335,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       try {
         final bytes = await File(fontFile).readAsBytes();
         final loader = FontLoader('CustomSubFont')
-          ..addFont(Future.value(ByteData.view(bytes.buffer)));
+          ..addFont(Future.value(ByteData.sublistView(bytes)));
         await loader.load();
         font = 'CustomSubFont';
       } catch (_) {
