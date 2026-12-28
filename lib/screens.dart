@@ -2874,6 +2874,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   currentLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15),
                 ),
               ),
               const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
@@ -2896,7 +2897,8 @@ class _SettingsPageState extends State<SettingsPage> {
       title: Text(title),
       subtitle: Text(subtitle),
       value: value,
-      activeThumbColor: kAccent,
+      activeThumbColor: Colors.black,
+      activeTrackColor: Colors.white,
       onChanged: (v) => onChanged(v),
     );
   }
@@ -3068,11 +3070,12 @@ class _SettingsPageState extends State<SettingsPage> {
       data: Theme.of(context).copyWith(
         scaffoldBackgroundColor: const Color(0xFF0B0E13),
         listTileTheme: const ListTileThemeData(
+          titleTextStyle: TextStyle(fontSize: 16, color: Colors.white),
+          subtitleTextStyle: TextStyle(fontSize: 13, color: Color(0xFF9AA3AF)),
           tileColor: Color(0xFF12161D),
-          contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(14)),
-            side: BorderSide(color: Color(0xFF1E242E)),
+          contentPadding: EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+          shape: Border(
+            bottom: BorderSide(color: Color(0xFF1E242E)),
           ),
         ),
         switchTheme: SwitchThemeData(
@@ -3100,7 +3103,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Platform.isMacOS;
           final content = Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 880),
+              constraints: const BoxConstraints(maxWidth: 1600),
               child: ListView(
                 controller: _settingsScroll,
             children: [
@@ -3152,7 +3155,8 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('番号自动字幕'),
             subtitle: const Text('无中文内嵌/外挂字幕时，按番号去 SubtitleCat 搜简体字幕'),
             value: _autoSubtitle,
-            activeThumbColor: kAccent,
+            activeThumbColor: Colors.black,
+      activeTrackColor: Colors.white,
             onChanged: (v) async {
               setState(() => _autoSubtitle = v);
               await PortableStore.setValue(
