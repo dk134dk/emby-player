@@ -13,11 +13,11 @@ import 'portable_store.dart';
 // teal accent, rounded poster cards with soft shadows, backdrop
 // imagery with gradient scrims instead of flat app bars.
 
-const kBg = Color(0xFF0A0E13);
-const kSurface = Color(0xFF151D27);
-const kSurfaceHi = Color(0xFF1D2836);
+const kBg = Color(0xFF000000);
+const kSurface = Color(0xFF141417);
+const kSurfaceHi = Color(0xFF232328);
 const kAccent = Color(0xFF2DD4BF);
-const kTextDim = Color(0xFF93A4B8);
+const kTextDim = Color(0xFFA1A1AA);
 
 BoxDecoration _cardDecoration() => BoxDecoration(
   borderRadius: BorderRadius.circular(14),
@@ -396,7 +396,50 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final isPhone = MediaQuery.sizeOf(context).width < 700;
     return Scaffold(
+      // Findroid-style bottom navigation on phones; desktop keeps
+      // the top bar actions.
+      bottomNavigationBar: isPhone
+          ? NavigationBar(
+              backgroundColor: const Color(0xFF0A0A0C),
+              indicatorColor: kSurfaceHi,
+              selectedIndex: 0,
+              onDestinationSelected: (i) {
+                if (i == 1) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SearchPage(api: _api),
+                    ),
+                  );
+                } else if (i == 2) {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SettingsPage(
+                        session: widget.session,
+                        onLogout: _logout,
+                      ),
+                    ),
+                  );
+                }
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: '首页',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.search_rounded),
+                  label: '搜索',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.settings_outlined),
+                  label: '设置',
+                ),
+              ],
+            )
+          : null,
       body: RefreshIndicator(
         onRefresh: _refresh,
         color: kAccent,
@@ -423,7 +466,7 @@ class _HomePageState extends State<HomePage> {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverAppBar(
-                  expandedHeight: hero == null ? 120 : 300,
+                  expandedHeight: hero == null ? 120 : (MediaQuery.sizeOf(context).width > 900 ? 470 : 340),
                   pinned: true,
                   backgroundColor: kBg,
                   title: const Row(
@@ -617,7 +660,7 @@ class _HeroCarouselState extends State<_HeroCarousel> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 30,
+                          fontSize: 38,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -634,10 +677,14 @@ class _HeroCarouselState extends State<_HeroCarousel> {
                       FilledButton.icon(
                         onPressed: () => widget.onPlay(hero),
                         style: FilledButton.styleFrom(
-                          backgroundColor: kAccent,
-                          foregroundColor: const Color(0xFF06231E),
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 14,
+                          ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(999),
                           ),
                         ),
                         icon: const Icon(Icons.play_arrow_rounded),
@@ -692,21 +739,13 @@ class _Section extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 22, 12, 12),
           child: Row(
             children: [
-              Container(
-                width: 4,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: kAccent,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 19,
+                    fontSize: 21,
                     fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
                   ),
                 ),
               ),
@@ -1740,7 +1779,7 @@ class _FolderCardState extends State<_FolderCard> {
   }
 }
 
-class _PosterCard extends StatelessWidget {
+class _PosterCard extends StatefulWidget {
   const _PosterCard({
     required this.api,
     required this.item,
@@ -1752,9 +1791,25 @@ class _PosterCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<_PosterCard> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
+    final api = widget.api;
+    final item = widget.item;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: AnimatedScale(
+        scale: _hover ? 1.035 : 1,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        child: InkWell(
+          onTap: widget.onTap,
       borderRadius: BorderRadius.circular(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1839,6 +1894,8 @@ class _PosterCard extends StatelessWidget {
               style: const TextStyle(color: kTextDim, fontSize: 12),
             ),
         ],
+          ),
+        ),
       ),
     );
   }
@@ -2035,7 +2092,7 @@ class _DetailPageState extends State<DetailPage> {
           return CustomScrollView(
             slivers: [
               SliverAppBar(
-                expandedHeight: 330,
+                expandedHeight: MediaQuery.sizeOf(context).width > 900 ? 440 : 340,
                 pinned: true,
                 backgroundColor: kBg,
                 flexibleSpace: FlexibleSpaceBar(
@@ -2117,8 +2174,8 @@ class _DetailPageState extends State<DetailPage> {
                                   FilledButton.icon(
                                 onPressed: () => _play(item),
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: kAccent,
-                                  foregroundColor: const Color(0xFF06231E),
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: Colors.black,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 22,
                                     vertical: 14,
@@ -2133,8 +2190,9 @@ class _DetailPageState extends State<DetailPage> {
                                 ),
                                 icon: const Icon(Icons.play_arrow_rounded),
                                   label: Text(
-                                    item.hasResume
-                                        ? '继续播放 ${formatDuration(item.resumePosition)}'
+                                    item.hasResume &&
+                                            item.duration > Duration.zero
+                                        ? '继续播放 · 还剩 ${formatDuration(item.duration - item.resumePosition)}'
                                         : '播放',
                                   ),
                                 ),

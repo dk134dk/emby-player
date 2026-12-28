@@ -61,7 +61,7 @@ class _EmbyPlayerAppState extends State<EmbyPlayerApp> {
           'Segoe UI',
           'sans-serif',
         ],
-        scaffoldBackgroundColor: const Color(0xFF0A0E13),
+        scaffoldBackgroundColor: const Color(0xFF000000),
         colorScheme: const ColorScheme.dark(
           primary: Color(0xFF2DD4BF),
           secondary: Color(0xFF2DD4BF),
