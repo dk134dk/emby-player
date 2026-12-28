@@ -13,6 +13,10 @@ Future<void> main() async {
   MediaKit.ensureInitialized();
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     await windowManager.ensureInitialized();
+    // Hills-style: hide the native title bar, we draw our own
+    // floating window controls.
+    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+    await windowManager.setTitle('Emby Player');
   }
   runApp(const EmbyPlayerApp());
 }
@@ -76,6 +80,69 @@ class _EmbyPlayerAppState extends State<EmbyPlayerApp> {
         ),
         useMaterial3: true,
       ),
+      builder: (context, child) {
+        final isDesktop =
+            Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+        if (!isDesktop || child == null) return child ?? const SizedBox();
+        return Stack(
+          children: [
+            child,
+            // Drag region along the top edge.
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 180,
+              height: 28,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (_) => windowManager.startDragging(),
+                onDoubleTap: () async {
+                  if (await windowManager.isMaximized()) {
+                    await windowManager.unmaximize();
+                  } else {
+                    await windowManager.maximize();
+                  }
+                },
+              ),
+            ),
+            Positioned(
+              top: 14,
+              right: 16,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _WindowButton(
+                      icon: Icons.remove_rounded,
+                      onTap: () => windowManager.minimize(),
+                    ),
+                    _WindowButton(
+                      icon: Icons.crop_square_rounded,
+                      onTap: () async {
+                        if (await windowManager.isMaximized()) {
+                          await windowManager.unmaximize();
+                        } else {
+                          await windowManager.maximize();
+                        }
+                      },
+                    ),
+                    _WindowButton(
+                      icon: Icons.close_rounded,
+                      danger: true,
+                      onTap: () => windowManager.close(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
       home: _loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _session == null
@@ -84,6 +151,50 @@ class _EmbyPlayerAppState extends State<EmbyPlayerApp> {
               session: _session!,
               onLogout: () => setState(() => _session = null),
             ),
+    );
+  }
+}
+
+
+class _WindowButton extends StatefulWidget {
+  const _WindowButton({
+    required this.icon,
+    required this.onTap,
+    this.danger = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool danger;
+
+  @override
+  State<_WindowButton> createState() => _WindowButtonState();
+}
+
+class _WindowButtonState extends State<_WindowButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Container(
+          width: 44,
+          height: 36,
+          decoration: BoxDecoration(
+            color: _hover
+                ? (widget.danger
+                      ? const Color(0xFFE81123)
+                      : Colors.white24)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Icon(widget.icon, size: 16, color: Colors.white),
+        ),
+      ),
     );
   }
 }

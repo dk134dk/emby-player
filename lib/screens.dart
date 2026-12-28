@@ -502,7 +502,7 @@ class _HomePageState extends State<HomePage> {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverAppBar(
-                  expandedHeight: hero == null ? 120 : (MediaQuery.sizeOf(context).width > 900 ? 470 : 340),
+                  expandedHeight: hero == null ? 120 : (MediaQuery.sizeOf(context).width > 900 ? MediaQuery.sizeOf(context).height * 0.84 : 420),
                   pinned: true,
                   backgroundColor: kBg,
                   title: isDesktop ? null : const Row(
@@ -878,26 +878,82 @@ class _HeroCarouselState extends State<_HeroCarousel> {
             );
           },
         ),
-        if (widget.items.length > 1)
+        if (widget.items.length > 1) ...[
           Positioned(
-            right: 20,
-            bottom: 16,
+            left: 14,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: _HeroArrow(
+                icon: Icons.chevron_left_rounded,
+                onTap: () => _page.previousPage(
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOut,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 14,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: _HeroArrow(
+                icon: Icons.chevron_right_rounded,
+                onTap: () => _page.nextPage(
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOut,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 18,
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 for (var i = 0; i < widget.items.length; i++)
                   Container(
-                    width: i == _index ? 18 : 7,
-                    height: 7,
-                    margin: const EdgeInsets.only(left: 5),
+                    width: i == _index ? 34 : 18,
+                    height: 3,
+                    margin: const EdgeInsets.symmetric(horizontal: 5),
                     decoration: BoxDecoration(
-                      color: i == _index ? kAccent : Colors.white38,
+                      color: i == _index ? Colors.white : Colors.white38,
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
               ],
             ),
           ),
+        ],
       ],
+    );
+  }
+}
+
+class _HeroArrow extends StatelessWidget {
+  const _HeroArrow({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black45,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        hoverColor: Colors.white24,
+        child: SizedBox(
+          width: 40,
+          height: 64,
+          child: Icon(icon, color: Colors.white),
+        ),
+      ),
     );
   }
 }
