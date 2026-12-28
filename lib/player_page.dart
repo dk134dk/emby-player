@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Directory, Platform;
+import 'dart:io' show Directory, File, Platform;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +63,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   double _rate = 1.0;
   StreamSubscription<String>? _errorSub;
   bool _showStats = false;
+  // media_kit renders subtitles in Flutter (SubtitleView), NOT via
+  // mpv's sub-* properties, so style must be passed to Video widget.
+  double _subFontSize = 44;
+  double _subOpacity = 1.0;
+  double _subBorder = 2;
+  String _subColor = 'FFFFFF';
+  String _subBgColor = '000000';
+  double _subBgOpacity = 0;
+  String? _subFont;
   Timer? _statsTimer;
   Map<String, String> _stats = const {};
   // Immersive chrome: top bar auto-hides, mouse move / tap brings it
@@ -285,6 +294,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadGestureSettings());
+    unawaited(_loadSubtitleStyle());
     // libmpv reports open/decode failures asynchronously; without this
     // a dead remote .strm just shows a black screen forever.
     _errorSub = _player.stream.error.listen((e) {
@@ -310,6 +320,45 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// Low-cost rendering + network cache tuning. The expensive defaults
   /// (high-quality scalers, debanding) buy little on a TV-distance
   /// picture but can saturate an integrated GPU and drop frames.
+  Future<void> _loadSubtitleStyle() async {
+    final size = await PortableStore.getDouble('sub_font_size');
+    final opacity = await PortableStore.getDouble('sub_opacity');
+    final border = await PortableStore.getDouble('sub_border_size');
+    final color = await PortableStore.getString('sub_color');
+    final bgColor = await PortableStore.getString('sub_bg_color');
+    final bgOpacity = await PortableStore.getDouble('sub_bg_opacity');
+    var font = await PortableStore.getString('sub_font');
+    // Custom font file must be registered with Flutter's FontLoader;
+    // mpv's sub-fonts-dir does nothing for Flutter-rendered subtitles.
+    final fontFile = await PortableStore.getString('sub_font_file');
+    if (fontFile != null && fontFile.isNotEmpty) {
+      try {
+        final bytes = await File(fontFile).readAsBytes();
+        final loader = FontLoader('CustomSubFont')
+          ..addFont(Future.value(ByteData.view(bytes.buffer)));
+        await loader.load();
+        font = 'CustomSubFont';
+      } catch (_) {
+        // Fall back to system font choice.
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      if (size != null) _subFontSize = size;
+      if (opacity != null) _subOpacity = opacity;
+      if (border != null) _subBorder = border;
+      if (color != null) _subColor = color;
+      if (bgColor != null) _subBgColor = bgColor;
+      if (bgOpacity != null) _subBgOpacity = bgOpacity;
+      _subFont = font;
+    });
+  }
+
+  Color _hexColor(String hex, double opacity) {
+    final v = int.tryParse(hex, radix: 16) ?? 0xFFFFFF;
+    return Color(0xFF000000 | v).withValues(alpha: opacity.clamp(0, 1));
+  }
+
   Future<void> _applyMpvTuning() async {
     final platform = _player.platform;
     if (platform is! NativePlayer) return;
@@ -374,7 +423,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final size = await PortableStore.getDouble('sub_font_size');
       final opacity = await PortableStore.getDouble('sub_opacity');
       final border = await PortableStore.getDouble('sub_border_size');
-      final font = await PortableStore.getString('sub_font');
+      var font = await PortableStore.getString('sub_font');
+    // Custom font file must be registered with Flutter's FontLoader;
+    // mpv's sub-fonts-dir does nothing for Flutter-rendered subtitles.
+    final fontFile = await PortableStore.getString('sub_font_file');
+    if (fontFile != null && fontFile.isNotEmpty) {
+      try {
+        final bytes = await File(fontFile).readAsBytes();
+        final loader = FontLoader('CustomSubFont')
+          ..addFont(Future.value(ByteData.view(bytes.buffer)));
+        await loader.load();
+        font = 'CustomSubFont';
+      } catch (_) {
+        // Fall back to system font choice.
+      }
+    }
       if (size != null) {
         await platform.setProperty('sub-font-size', size.round().toString());
       }
@@ -818,6 +881,37 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 controller: _controller,
                 fit: _fit,
                 controls: AdaptiveVideoControls,
+                subtitleViewConfiguration: SubtitleViewConfiguration(
+                  style: TextStyle(
+                    fontSize: _subFontSize * 0.75,
+                    height: 1.25,
+                    color: _hexColor(_subColor, _subOpacity),
+                    backgroundColor: _subBgOpacity > 0
+                        ? _hexColor(_subBgColor, _subBgOpacity)
+                        : Colors.transparent,
+                    fontFamily: (_subFont == null || _subFont!.isEmpty)
+                        ? null
+                        : _subFont,
+                    fontWeight: FontWeight.w600,
+                    shadows: _subBorder <= 0
+                        ? null
+                        : [
+                            for (final o in const [
+                              Offset(1, 0),
+                              Offset(-1, 0),
+                              Offset(0, 1),
+                              Offset(0, -1),
+                            ])
+                              Shadow(
+                                offset: o * (_subBorder / 2),
+                                color: Colors.black,
+                                blurRadius: _subBorder,
+                              ),
+                          ],
+                  ),
+                  textAlign: TextAlign.center,
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+                ),
               ),
             if (_source == null && _error == null)
               const Center(
