@@ -2657,6 +2657,10 @@ class _SettingsPageState extends State<SettingsPage> {
   double _defaultRate = 1.0;
   double _subFontSize = 60;
   double _subBottom = 48;
+  bool _subBold = true;
+  final _settingsScroll = ScrollController();
+  final _sectionKeys = <String, GlobalKey>{};
+  String _settingsCategory = '服务器';
   double _subOpacity = 1.0;
   double _subBorder = 2;
   String _subFont = 'sans-serif';
@@ -2695,6 +2699,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final subBg = await PortableStore.getString('sub_bg_color');
       final subBgOpacity = await PortableStore.getDouble('sub_bg_opacity');
       final subBottom = await PortableStore.getDouble('sub_bottom');
+      final subBold = await PortableStore.getString('sub_bold');
       if (!mounted) return;
       setState(() {
         _defaultRate = rate ?? 1.0;
@@ -2715,6 +2720,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _subBgColor = subBg ?? '000000';
         _subBgOpacity = subBgOpacity ?? 0;
         _subBottom = subBottom ?? 48;
+        _subBold = subBold != 'off';
       });
       final fontFile = await PortableStore.getString('sub_font_file');
       if (fontFile != null && fontFile.isNotEmpty) {
@@ -2820,44 +2826,60 @@ class _SettingsPageState extends State<SettingsPage> {
         },
       );
     }
-    // Desktop: inline chips, one click, no popups.
+    // Desktop: Hills-style dropdown pill on the right.
+    final currentLabel = options
+        .firstWhere((o) => o.$1 == current, orElse: () => options.first)
+        .$2;
     return ListTile(
       leading: Icon(icon),
       title: Text(title),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 2),
-          Text(subtitle, style: const TextStyle(color: kTextDim)),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+      subtitle: Text(subtitle, style: const TextStyle(color: kTextDim)),
+      trailing: PopupMenuButton<String>(
+        color: const Color(0xFF1C2129),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        onSelected: (v) => onPick(v),
+        itemBuilder: (_) => [
+          for (final (value, label) in options)
+            PopupMenuItem<String>(
+              value: value,
+              child: Row(
+                children: [
+                  Icon(
+                    value == current
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                    color: value == current ? Colors.white : kTextDim,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(label),
+                ],
+              ),
+            ),
+        ],
+        child: Container(
+          width: 220,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          decoration: BoxDecoration(
+            color: const Color(0xFF232830),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Row(
             children: [
-              for (final (value, label) in options)
-                ChoiceChip(
-                  label: Text(label),
-                  selected: value == current,
-                  selectedColor: kAccent,
-                  backgroundColor: kSurface,
-                  side: BorderSide(
-                    color: value == current
-                        ? kAccent
-                        : Colors.white.withValues(alpha: 0.14),
-                  ),
-                  labelStyle: TextStyle(
-                    color: value == current
-                        ? const Color(0xFF06231E)
-                        : Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  showCheckmark: false,
-                  onSelected: (_) => onPick(value),
+              Expanded(
+                child: Text(
+                  currentLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+              ),
+              const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
             ],
           ),
-          const SizedBox(height: 4),
-        ],
+        ),
       ),
     );
   }
@@ -2942,34 +2964,99 @@ class _SettingsPageState extends State<SettingsPage> {
     required ValueChanged<double> onChanged,
     required VoidCallback onDone,
   }) {
+    final isDesktop =
+        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    if (!isDesktop) {
+      return ListTile(
+        title: Row(
+          children: [
+            Expanded(child: Text(title)),
+            Text(display, style: const TextStyle(color: kTextDim)),
+          ],
+        ),
+        subtitle: Slider(
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          activeColor: Colors.white,
+          onChanged: onChanged,
+          onChangeEnd: (_) => onDone(),
+        ),
+      );
+    }
     return ListTile(
-      title: Row(
-        children: [
-          Expanded(child: Text(title)),
-          Text(display, style: const TextStyle(color: kTextDim)),
-        ],
-      ),
-      subtitle: Slider(
-        value: value,
-        min: min,
-        max: max,
-        activeColor: kAccent,
-        onChanged: onChanged,
-        onChangeEnd: (_) => onDone(),
+      title: Text(title),
+      trailing: SizedBox(
+        width: 300,
+        child: Row(
+          children: [
+            Expanded(
+              child: Slider(
+                value: value.clamp(min, max),
+                min: min,
+                max: max,
+                activeColor: Colors.white,
+                inactiveColor: Colors.white24,
+                onChanged: onChanged,
+                onChangeEnd: (_) => onDone(),
+              ),
+            ),
+            SizedBox(
+              width: 44,
+              child: Text(display, textAlign: TextAlign.right),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _section(String title) {
+    final key = _sectionKeys.putIfAbsent(title, () => GlobalKey());
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 26, 20, 6),
+      key: key,
+      padding: const EdgeInsets.fromLTRB(20, 30, 20, 10),
       child: Text(
         title,
         style: const TextStyle(
-          color: kAccent,
-          fontSize: 13,
+          fontSize: 22,
           fontWeight: FontWeight.w800,
-          letterSpacing: 1.5,
+        ),
+      ),
+    );
+  }
+
+  Widget _settingsNavItem(String label) {
+    final selected = _settingsCategory == label;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Material(
+        color: selected ? const Color(0xFF2A2F38) : Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          hoverColor: const Color(0xFF1A1E26),
+          onTap: () {
+            setState(() => _settingsCategory = label);
+            final ctx = _sectionKeys[label]?.currentContext;
+            if (ctx != null) {
+              Scrollable.ensureVisible(
+                ctx,
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOut,
+              );
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? Colors.white : kTextDim,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -2977,18 +3064,45 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return Theme(
+      data: Theme.of(context).copyWith(
+        scaffoldBackgroundColor: const Color(0xFF0B0E13),
+        listTileTheme: const ListTileThemeData(
+          tileColor: Color(0xFF12161D),
+          contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(14)),
+            side: BorderSide(color: Color(0xFF1E242E)),
+          ),
+        ),
+        switchTheme: SwitchThemeData(
+          thumbColor: WidgetStateProperty.all(Colors.white),
+          trackColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? Colors.white
+                : const Color(0xFF2A2F38),
+          ),
+        ),
+      ),
+      child: Scaffold(
+      backgroundColor: const Color(0xFF0B0E13),
       appBar: AppBar(
-        backgroundColor: kBg,
+        backgroundColor: const Color(0xFF0B0E13),
         title: const Text(
           '设置',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: ListView(
+      body: Builder(
+        builder: (context) {
+          final isDesktop = Platform.isWindows ||
+              Platform.isLinux ||
+              Platform.isMacOS;
+          final content = Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 880),
+              child: ListView(
+                controller: _settingsScroll,
             children: [
               _section('服务器'),
           ListTile(
@@ -3183,6 +3297,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 '字幕预览 Subtitle Preview',
                 maxLines: 1,
                 style: TextStyle(
+                  fontWeight: _subBold ? FontWeight.w700 : FontWeight.normal,
                   fontFamily: _subFont == 'sans-serif' ? null : _subFont,
                   fontSize: (_subFontSize * 0.45).clamp(16, 30).toDouble(),
                   color: Color(
@@ -3263,6 +3378,15 @@ class _SettingsPageState extends State<SettingsPage> {
             onChanged: (v) => setState(() => _subBottom = v),
             onDone: () => PortableStore.setValue('sub_bottom', _subBottom),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.format_bold_outlined),
+            title: const Text('字幕粗体'),
+            value: _subBold,
+            onChanged: (v) async {
+              await PortableStore.setValue('sub_bold', v ? 'on' : 'off');
+              if (mounted) setState(() => _subBold = v);
+            },
+          ),
           _choiceTile(
             icon: Icons.font_download_outlined,
             title: '字幕字体',
@@ -3335,9 +3459,67 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
               const SizedBox(height: 32),
+              ],
+              ),
+            ),
+          );
+          if (!isDesktop) return content;
+          // Hills-style settings: left category nav, right content.
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 240,
+                child: ListView(
+                  padding: const EdgeInsets.only(top: 16),
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(30, 8, 20, 10),
+                      child: Text(
+                        '通用',
+                        style: TextStyle(
+                          color: kTextDim,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    _settingsNavItem('服务器'),
+                    _settingsNavItem('播放'),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(30, 22, 20, 10),
+                      child: Text(
+                        '播放器',
+                        style: TextStyle(
+                          color: kTextDim,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    _settingsNavItem('手势与快捷键'),
+                    _settingsNavItem('字幕样式'),
+                    _settingsNavItem('数据'),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(30, 22, 20, 10),
+                      child: Text(
+                        '关于',
+                        style: TextStyle(
+                          color: kTextDim,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    _settingsNavItem('关于'),
+                  ],
+                ),
+              ),
+              Expanded(child: content),
             ],
-          ),
-        ),
+          );
+        },
+      ),
       ),
     );
   }

@@ -68,6 +68,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   double _subFontSize = 60;
   double _subBottom = 48;
   double _subDelay = 0;
+  bool _subBold = true;
   double _subOpacity = 1.0;
   double _subBorder = 2;
   String _subColor = 'FFFFFF';
@@ -444,6 +445,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final bgColor = await PortableStore.getString('sub_bg_color');
     final bgOpacity = await PortableStore.getDouble('sub_bg_opacity');
     final bottom = await PortableStore.getDouble('sub_bottom');
+    final bold = await PortableStore.getString('sub_bold');
     var font = await PortableStore.getString('sub_font');
     // Custom font file must be registered with Flutter's FontLoader;
     // mpv's sub-fonts-dir does nothing for Flutter-rendered subtitles.
@@ -468,6 +470,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (bgColor != null) _subBgColor = bgColor;
       if (bgOpacity != null) _subBgOpacity = bgOpacity;
       if (bottom != null) _subBottom = bottom;
+      _subBold = bold != 'off';
       _subFont = font;
     });
   }
@@ -1041,7 +1044,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     fontFamily: (_subFont == null || _subFont!.isEmpty)
                         ? null
                         : _subFont,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: _subBold ? FontWeight.w700 : FontWeight.normal,
                     shadows: _subBorder <= 0
                         ? null
                         : [
