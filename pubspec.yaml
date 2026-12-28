@@ -41,6 +41,7 @@ dependencies:
   http: ^1.7.0
   shared_preferences: ^2.5.6
   window_manager: ^0.4.3
+  file_picker: ^8.1.2
 
 dev_dependencies:
   flutter_test:

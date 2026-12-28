@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Directory, File, Platform;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'emby_api.dart';
@@ -2358,7 +2360,17 @@ class _DetailPageState extends State<DetailPage> {
                 ),
               ],
               const SizedBox(height: 14),
-              for (final ep in shown) _episodeTile(ep),
+              // Horizontal episode cards (Pelagica-style): one row,
+              // scroll sideways instead of a long vertical list.
+              SizedBox(
+                height: 212,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: shown.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 14),
+                  itemBuilder: (_, i) => _episodeCard(shown[i]),
+                ),
+              ),
             ],
           );
         },
@@ -2366,77 +2378,81 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _episodeTile(MediaItem ep) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+  Widget _episodeCard(MediaItem ep) {
+    return SizedBox(
+      width: 248,
       child: InkWell(
         onTap: () => _play(ep),
         borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: kSurface,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 128,
-                  height: 72,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _posterImage(widget.api, ep),
-                      const Center(
-                        child: Icon(
-                          Icons.play_circle_fill_rounded,
-                          color: Colors.white70,
-                          size: 30,
-                        ),
-                      ),
-                      if (ep.hasResume && ep.playedPercentage != null)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: _progressBar(ep.playedPercentage),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                width: 248,
+                height: 140,
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    Text(
-                      ep.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14.5,
+                    _posterImage(widget.api, ep, maxWidth: 640),
+                    const Center(
+                      child: Icon(
+                        Icons.play_circle_fill_rounded,
+                        color: Colors.white70,
+                        size: 38,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      [
-                        if (ep.duration > Duration.zero)
-                          formatDuration(ep.duration),
-                        if (ep.hasResume)
-                          '继续 ${formatDuration(ep.resumePosition)}',
-                      ].join('  ·  '),
-                      style: const TextStyle(color: kTextDim, fontSize: 12.5),
-                    ),
+                    if (ep.duration > Duration.zero)
+                      Positioned(
+                        right: 8,
+                        bottom: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Text(
+                            formatDuration(ep.duration),
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (ep.hasResume && ep.playedPercentage != null)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: _progressBar(ep.playedPercentage),
+                      ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded, color: kTextDim),
-            ],
-          ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              ep.displayTitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                height: 1.3,
+              ),
+            ),
+            if (ep.hasResume)
+              Text(
+                '继续 ${formatDuration(ep.resumePosition)}',
+                style: const TextStyle(color: kAccent, fontSize: 12),
+              ),
+          ],
         ),
       ),
     );
@@ -2892,6 +2908,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     shrinkWrap: true,
                     children: [
                       const ListTile(title: Text('字幕字体（系统已安装）')),
+                      ListTile(
+                        leading: const Icon(Icons.folder_open_outlined),
+                        title: const Text('浏览本地字体文件…'),
+                        subtitle: const Text('ttf / otf，复制到 data/fonts'),
+                        onTap: () => Navigator.pop(sheetContext, '__browse__'),
+                      ),
                       for (final f in fonts)
                         ListTile(
                           leading: Icon(
@@ -2908,6 +2930,36 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               );
               if (picked == null) return;
+              if (picked == '__browse__') {
+                final result = await FilePicker.platform.pickFiles(
+                  type: FileType.custom,
+                  allowedExtensions: ['ttf', 'otf', 'ttc'],
+                );
+                final path = result?.files.single.path;
+                if (path == null) return;
+                var fontPath = path;
+                final dataDir = PortableStore.dataDir;
+                if (dataDir != null) {
+                  final fontsDir = Directory(
+                    '${dataDir.path}${Platform.pathSeparator}fonts',
+                  );
+                  if (!fontsDir.existsSync()) {
+                    fontsDir.createSync(recursive: true);
+                  }
+                  final name = path.split(Platform.pathSeparator).last;
+                  fontPath =
+                      '${fontsDir.path}${Platform.pathSeparator}$name';
+                  await File(path).copy(fontPath);
+                }
+                final family = fontPath
+                    .split(Platform.pathSeparator)
+                    .last
+                    .replaceFirst(RegExp(r'\.(ttf|otf|ttc)$'), '');
+                await PortableStore.setValue('sub_font_file', fontPath);
+                await PortableStore.setValue('sub_font', family);
+                if (mounted) setState(() => _subFont = family);
+                return;
+              }
               await PortableStore.setValue('sub_font', picked);
               if (mounted) setState(() => _subFont = picked);
             },

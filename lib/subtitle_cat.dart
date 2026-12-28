@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
@@ -326,5 +327,25 @@ class SubtitleCat {
     if (code == null) return null;
     final results = await search(code);
     return results.isEmpty ? null : results.first;
+  }
+
+  /// Download the .srt to a local file. mpv opening the https URL
+  /// directly fails on some builds (TLS/UA), and that error must
+  /// never take the video down with it.
+  Future<String?> downloadTo(SubtitleCandidate candidate, Directory dir) async {
+    try {
+      final res = await _client
+          .get(Uri.parse(candidate.url), headers: _headers)
+          .timeout(_timeout);
+      if (res.statusCode < 200 || res.statusCode >= 300) return null;
+      if (res.bodyBytes.isEmpty) return null;
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final name = candidate.srtPath.split('/').last;
+      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      await file.writeAsBytes(res.bodyBytes);
+      return file.path;
+    } catch (_) {
+      return null;
+    }
   }
 }

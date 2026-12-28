@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -288,7 +288,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     // libmpv reports open/decode failures asynchronously; without this
     // a dead remote .strm just shows a black screen forever.
     _errorSub = _player.stream.error.listen((e) {
-      if (mounted && e.isNotEmpty) setState(() => _error = '播放失败：$e');
+      if (!mounted || e.isEmpty) return;
+      // Subtitle/external-file failures are non-fatal: mpv keeps
+      // playing video+audio, so never swap the video for an error
+      // screen because a subtitle could not be opened.
+      final lower = e.toLowerCase();
+      if (lower.contains('external file') ||
+          lower.contains('subtitle') ||
+          lower.contains('.srt') ||
+          lower.contains('.ass') ||
+          lower.contains('.vtt')) {
+        _showHud('字幕加载失败，已跳过');
+        return;
+      }
+      if (!_started) setState(() => _error = '播放失败：$e');
     });
     _pokeChrome();
     _init();
@@ -377,6 +390,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
       if (font != null && font.isNotEmpty) {
         await platform.setProperty('sub-font', font);
+      }
+      final fontFile = await PortableStore.getString('sub_font_file');
+      if (fontFile != null && fontFile.isNotEmpty) {
+        final dir = fontFile.substring(
+          0,
+          fontFile.lastIndexOf(Platform.pathSeparator),
+        );
+        await platform.setProperty('sub-fonts-dir', dir);
       }
     } catch (_) {
       // Style is best-effort.
@@ -483,15 +504,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final title = widget.item.seriesName == null
           ? widget.item.name
           : '${widget.item.seriesName} ${widget.item.name}';
-      final candidate = await SubtitleCat().bestForTitle(title);
+      final cat = SubtitleCat();
+      final candidate = await cat.bestForTitle(title);
       if (candidate != null && mounted) {
-        await _player.setSubtitleTrack(
-          SubtitleTrack.uri(
-            candidate.url,
-            title: 'SubtitleCat ${candidate.language}',
-            language: candidate.language,
-          ),
-        );
+        final cacheDir = PortableStore.dataDir == null
+            ? Directory.systemTemp
+            : Directory(
+                '${PortableStore.dataDir!.path}${Platform.pathSeparator}subtitles',
+              );
+        final localPath = await cat.downloadTo(candidate, cacheDir);
+        if (localPath != null && mounted) {
+          await _player.setSubtitleTrack(
+            SubtitleTrack.uri(
+              localPath,
+              title: 'SubtitleCat ${candidate.language}',
+              language: candidate.language,
+            ),
+          );
+        }
       }
     } catch (_) {
       // Auto-selection is best-effort; manual menus still work.
