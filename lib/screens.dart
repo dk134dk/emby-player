@@ -107,8 +107,16 @@ Widget _backdropImage(EmbyApi api, MediaItem item, {int maxWidth = 1280}) {
 /// Poster with series fallback (episode stills are often missing).
 Widget _posterImage(EmbyApi api, MediaItem item, {int maxWidth = 400}) {
   return _FallbackImage([
-    api.posterUrl(item.id, maxWidth: maxWidth),
-    if (item.seriesId != null) api.posterUrl(item.seriesId!, maxWidth: maxWidth),
+    api.posterUrl(item.id, maxWidth: maxWidth, tag: item.primaryImageTag),
+    if (item.thumbImageTag != null)
+      api.thumbUrl(item.id, maxWidth: maxWidth, tag: item.thumbImageTag),
+    api.backdropUrl(item.id, maxWidth: maxWidth),
+    if (item.seriesId != null)
+      api.posterUrl(
+        item.seriesId!,
+        maxWidth: maxWidth,
+        tag: item.seriesPrimaryImageTag,
+      ),
     if (item.parentBackdropItemId != null)
       api.backdropUrl(item.parentBackdropItemId!, maxWidth: maxWidth),
   ]);
@@ -2753,6 +2761,21 @@ class _SettingsPageState extends State<SettingsPage> {
         activeColor: kAccent,
         onChanged: onChanged,
         onChangeEnd: (_) => onDone(),
+      ),
+    );
+  }
+
+  Widget _section(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 26, 20, 6),
+      child: Text(
+        title,
+        style: const TextStyle(
+          color: kAccent,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 1.5,
+        ),
       ),
     );
   }

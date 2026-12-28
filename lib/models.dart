@@ -90,6 +90,9 @@ class MediaItem {
     this.isPlayed = false,
     this.unplayedCount,
     this.parentBackdropItemId,
+    this.primaryImageTag,
+    this.thumbImageTag,
+    this.seriesPrimaryImageTag,
   });
 
   final String id;
@@ -118,6 +121,9 @@ class MediaItem {
   final bool isPlayed;
   final int? unplayedCount;
   final String? parentBackdropItemId;
+  final String? primaryImageTag;
+  final String? thumbImageTag;
+  final String? seriesPrimaryImageTag;
 
   bool get isFolder => type == 'Folder' || type == 'CollectionFolder';
 
@@ -175,6 +181,9 @@ class MediaItem {
       isPlayed: userData?['Played'] == true,
       unplayedCount: (userData?['UnplayedItemCount'] as num?)?.toInt(),
       parentBackdropItemId: j['ParentBackdropItemId']?.toString(),
+      primaryImageTag: (j['ImageTags'] as Map?)?['Primary']?.toString(),
+      thumbImageTag: (j['ImageTags'] as Map?)?['Thumb']?.toString(),
+      seriesPrimaryImageTag: j['SeriesPrimaryImageTag']?.toString(),
     );
   }
 }

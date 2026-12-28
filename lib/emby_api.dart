@@ -111,7 +111,14 @@ class EmbyApi {
     // Resume/NextUp return zeroed UserData (position 00:00) unless
     // user data is explicitly enabled.
     if (path.contains('/Items') || path.contains('/Shows/')) {
-      query = {...?query, 'EnableUserData': 'true'};
+      query = {
+        ...?query,
+        'EnableUserData': 'true',
+        // Without this some endpoints omit ImageTags, and poster
+        // URLs without a tag 404 for items whose Primary image is
+        // not the default (home rows showed blank posters).
+        'EnableImageTypes': 'Primary,Backdrop,Thumb,Logo',
+      };
     }
     final http.Response res;
     try {
@@ -494,9 +501,13 @@ class EmbyApi {
 
   /// Poster URL. `api_key` is used instead of a header so the image
   /// still loads if the server 302-redirects to another host.
-  String posterUrl(String itemId, {int maxWidth = 400}) =>
+  String posterUrl(String itemId, {int maxWidth = 400, String? tag}) =>
       '$_base/Items/$itemId/Images/Primary'
-      '?maxWidth=$maxWidth&api_key=${Uri.encodeQueryComponent(session.token)}';
+      '?maxWidth=$maxWidth${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';
+
+  String thumbUrl(String itemId, {int maxWidth = 640, String? tag}) =>
+      '$_base/Items/$itemId/Images/Thumb'
+      '?maxWidth=$maxWidth${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';
 
   /// Wide backdrop image URL (hero / detail header / continue cards).
   /// Falls back server-side to a 404 when the item has no backdrop;
