@@ -252,14 +252,16 @@ class EmbyApi {
     String parentId, {
     int limit = 200,
     int startIndex = 0,
+    String sortBy = 'SortName',
+    bool descending = false,
   }) async {
     final j = await _getJson('/Users/${session.userId}/Items', {
       'ParentId': parentId,
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Series,Video',
       'Fields': 'Overview,UserData,Genres',
-      'SortBy': 'SortName',
-      'SortOrder': 'Ascending',
+      'SortBy': sortBy,
+      'SortOrder': descending ? 'Descending' : 'Ascending',
       'Limit': '$limit',
       'StartIndex': '$startIndex',
     });
@@ -293,12 +295,92 @@ class EmbyApi {
   }
 
   /// Continue-watching row for the home screen.
-  Future<List<MediaItem>> resumeItems({int limit = 20}) async {
+  Future<List<MediaItem>> resumeItems({
+    int limit = 20,
+    String? parentId,
+  }) async {
     final j = await _getJson('/Users/${session.userId}/Items/Resume', {
+      'ParentId': ?parentId,
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Episode,Video',
       'Fields': 'Overview,UserData,Genres',
       'Limit': '$limit',
+    });
+    return _parseItems(j);
+  }
+
+  Future<List<MediaItem>> favoriteItems(String parentId) async {
+    final j = await _getJson('/Users/${session.userId}/Items', {
+      'ParentId': parentId,
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Series,Video',
+      'Filters': 'IsFavorite',
+      'Fields': 'Overview,UserData,Genres',
+      'SortBy': 'SortName',
+      'SortOrder': 'Ascending',
+      'Limit': '500',
+    });
+    return _parseItems(j);
+  }
+
+  /// Collections （合集） inside a library.
+  Future<List<MediaItem>> boxSets(String parentId) async {
+    final j = await _getJson('/Users/${session.userId}/Items', {
+      'ParentId': parentId,
+      'Recursive': 'true',
+      'IncludeItemTypes': 'BoxSet',
+      'Fields': 'Overview,UserData,ChildCount',
+      'SortBy': 'SortName',
+      'SortOrder': 'Ascending',
+      'Limit': '500',
+    });
+    return _parseItems(j);
+  }
+
+  Future<List<MediaItem>> genres(String parentId) async {
+    final j = await _getJson('/Genres', {
+      'ParentId': parentId,
+      'UserId': session.userId,
+      'SortBy': 'SortName',
+      'SortOrder': 'Ascending',
+    });
+    return _parseItems(j);
+  }
+
+  Future<List<MediaItem>> tags(String parentId) async {
+    final j = await _getJson('/Tags', {
+      'ParentId': parentId,
+      'UserId': session.userId,
+      'SortBy': 'SortName',
+      'SortOrder': 'Ascending',
+    });
+    return _parseItems(j);
+  }
+
+  Future<List<MediaItem>> itemsByGenre(String parentId, String genreId) async {
+    final j = await _getJson('/Users/${session.userId}/Items', {
+      'ParentId': parentId,
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Series,Video',
+      'GenreIds': genreId,
+      'Fields': 'Overview,UserData,Genres',
+      'SortBy': 'SortName',
+      'SortOrder': 'Ascending',
+      'Limit': '500',
+    });
+    return _parseItems(j);
+  }
+
+  Future<List<MediaItem>> itemsByTag(String parentId, String tagId) async {
+    final j = await _getJson('/Users/${session.userId}/Items', {
+      'ParentId': parentId,
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Series,Video',
+      'TagIds': tagId,
+      'Fields': 'Overview,UserData,Genres',
+      'SortBy': 'SortName',
+      'SortOrder': 'Ascending',
+      'Limit': '500',
     });
     return _parseItems(j);
   }

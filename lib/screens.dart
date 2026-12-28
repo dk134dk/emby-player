@@ -716,52 +716,321 @@ class _ContinueRow extends StatelessWidget {
 
 // ---------------------------------------------------------------- library
 
-class LibraryPage extends StatefulWidget {
+class LibraryPage extends StatelessWidget {
   const LibraryPage({super.key, required this.api, required this.view});
 
   final EmbyApi api;
   final LibraryView view;
 
   @override
-  State<LibraryPage> createState() => _LibraryPageState();
-}
-
-class _LibraryPageState extends State<LibraryPage> {
-  @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 7,
       child: Scaffold(
         appBar: AppBar(
           backgroundColor: kBg,
           title: Text(
-            widget.view.name,
+            view.name,
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
-          bottom: const TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            indicatorColor: kAccent,
-            labelColor: Colors.white,
-            unselectedLabelColor: kTextDim,
-            labelStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            tabs: [
-              Tab(text: '全部'),
-              Tab(text: '文件夹'),
-            ],
+          actions: [
+            IconButton(
+              tooltip: '搜索',
+              icon: const Icon(Icons.search_rounded),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SearchPage(api: api),
+                ),
+              ),
+            ),
+          ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(58),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: kSurface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: const TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  dividerColor: Colors.transparent,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(
+                    color: kSurfaceHi,
+                    borderRadius: BorderRadius.all(Radius.circular(999)),
+                  ),
+                  labelColor: Colors.white,
+                  unselectedLabelColor: kTextDim,
+                  labelStyle: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  unselectedLabelStyle: TextStyle(fontSize: 15),
+                  tabs: [
+                    Tab(text: '全部'),
+                    Tab(text: '继续观看'),
+                    Tab(text: '收藏'),
+                    Tab(text: '类型'),
+                    Tab(text: '标签'),
+                    Tab(text: '合集'),
+                    Tab(text: '文件夹'),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
         body: TabBarView(
           children: [
-            _AllItemsTab(api: widget.api, parentId: widget.view.id),
-            _FolderTab(
-              api: widget.api,
-              parentId: widget.view.id,
-              title: widget.view.name,
+            _AllItemsTab(api: api, parentId: view.id),
+            _ItemGridTab(
+              api: api,
+              loader: () => api.resumeItems(limit: 100, parentId: view.id),
+              emptyMessage: '这个媒体库暂无继续观看',
+              playOnTap: true,
             ),
+            _ItemGridTab(
+              api: api,
+              loader: () => api.favoriteItems(view.id),
+              emptyMessage: '这个媒体库暂无收藏',
+            ),
+            _CategoryTab(
+              api: api,
+              parentId: view.id,
+              loader: () => api.genres(view.id),
+              itemsLoader: (id) => api.itemsByGenre(view.id, id),
+              emptyMessage: '暂无类型',
+            ),
+            _CategoryTab(
+              api: api,
+              parentId: view.id,
+              loader: () => api.tags(view.id),
+              itemsLoader: (id) => api.itemsByTag(view.id, id),
+              emptyMessage: '暂无标签',
+            ),
+            _ItemGridTab(
+              api: api,
+              loader: () => api.boxSets(view.id),
+              emptyMessage: '这个媒体库暂无合集',
+              folderStyle: true,
+            ),
+            _FolderTab(api: api, parentId: view.id, title: view.name),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Generic poster grid tab （继续观看 / 收藏 / 合集）.
+class _ItemGridTab extends StatefulWidget {
+  const _ItemGridTab({
+    required this.api,
+    required this.loader,
+    required this.emptyMessage,
+    this.playOnTap = false,
+    this.folderStyle = false,
+  });
+
+  final EmbyApi api;
+  final Future<List<MediaItem>> Function() loader;
+  final String emptyMessage;
+  final bool playOnTap;
+  final bool folderStyle;
+
+  @override
+  State<_ItemGridTab> createState() => _ItemGridTabState();
+}
+
+class _ItemGridTabState extends State<_ItemGridTab> {
+  late Future<List<MediaItem>> _future = widget.loader();
+
+  Future<void> _refresh() async {
+    setState(() => _future = widget.loader());
+    await _future;
+  }
+
+  void _open(MediaItem item) {
+    if (widget.folderStyle) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(
+              backgroundColor: kBg,
+              title: Text(
+                item.name,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+            body: _FolderTab(
+              api: widget.api,
+              parentId: item.id,
+              title: item.name,
+            ),
+          ),
+        ),
+      );
+    } else if (widget.playOnTap) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PlayerPage(api: widget.api, item: item),
+        ),
+      );
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DetailPage(api: widget.api, item: item),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      color: kAccent,
+      child: FutureBuilder<List<MediaItem>>(
+        future: _future,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: kAccent),
+            );
+          }
+          if (snap.hasError) {
+            return _ErrorView(
+              message: snap.error.toString(),
+              onRetry: _refresh,
+            );
+          }
+          final items = snap.data ?? const <MediaItem>[];
+          if (items.isEmpty) return _EmptyView(message: widget.emptyMessage);
+          return GridView.builder(
+            padding: const EdgeInsets.all(18),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 176,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 20,
+              childAspectRatio: 0.56,
+            ),
+            itemCount: items.length,
+            itemBuilder: (context, i) => widget.folderStyle
+                ? _FolderCard(
+                    api: widget.api,
+                    item: items[i],
+                    onTap: () => _open(items[i]),
+                  )
+                : _PosterCard(
+                    api: widget.api,
+                    item: items[i],
+                    onTap: () => _open(items[i]),
+                  ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Genre / tag index tab: category cards that open a poster grid.
+class _CategoryTab extends StatelessWidget {
+  const _CategoryTab({
+    required this.api,
+    required this.parentId,
+    required this.loader,
+    required this.itemsLoader,
+    required this.emptyMessage,
+  });
+
+  final EmbyApi api;
+  final String parentId;
+  final Future<List<MediaItem>> Function() loader;
+  final Future<List<MediaItem>> Function(String id) itemsLoader;
+  final String emptyMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<MediaItem>>(
+      future: loader(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(color: kAccent),
+          );
+        }
+        if (snap.hasError) {
+          return _ErrorView(
+            message: snap.error.toString(),
+            onRetry: () async {},
+          );
+        }
+        final items = snap.data ?? const <MediaItem>[];
+        if (items.isEmpty) return _EmptyView(message: emptyMessage);
+        return GridView.builder(
+          padding: const EdgeInsets.all(18),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 220,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
+            childAspectRatio: 2.4,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, i) {
+            final cat = items[i];
+            return InkWell(
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    appBar: AppBar(
+                      backgroundColor: kBg,
+                      title: Text(
+                        cat.name,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    body: _ItemGridTab(
+                      api: api,
+                      loader: () => itemsLoader(cat.id),
+                      emptyMessage: '暂无内容',
+                    ),
+                  ),
+                ),
+              ),
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [kSurfaceHi, kSurface],
+                  ),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  cat.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -783,6 +1052,9 @@ class _AllItemsTabState extends State<_AllItemsTab> {
   final _scroll = ScrollController();
   final List<MediaItem> _items = [];
   int _total = 0;
+  String _sortBy = 'SortName';
+  String _sortLabel = '文件名';
+  bool _descending = false;
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
@@ -813,7 +1085,12 @@ class _AllItemsTabState extends State<_AllItemsTab> {
     });
     try {
       final (list, total) =
-          await widget.api.itemsPage(widget.parentId, limit: _pageSize);
+          await widget.api.itemsPage(
+        widget.parentId,
+        limit: _pageSize,
+        sortBy: _sortBy,
+        descending: _descending,
+      );
       if (!mounted) return;
       setState(() {
         _items
@@ -839,6 +1116,8 @@ class _AllItemsTabState extends State<_AllItemsTab> {
         widget.parentId,
         limit: _pageSize,
         startIndex: _items.length,
+        sortBy: _sortBy,
+        descending: _descending,
       );
       if (!mounted) return;
       setState(() {
@@ -868,14 +1147,68 @@ class _AllItemsTabState extends State<_AllItemsTab> {
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
           child: Row(
             children: [
-              const Icon(Icons.sort_rounded, color: kTextDim, size: 20),
-              const SizedBox(width: 6),
-              const Text('名称', style: TextStyle(color: kTextDim)),
-              const Spacer(),
-              Text(
-                '$_total 项目',
-                style: const TextStyle(color: kTextDim),
+              PopupMenuButton<(String, String)>(
+                tooltip: '排序',
+                color: kSurfaceHi,
+                onSelected: (choice) {
+                  setState(() {
+                    _sortBy = choice.$1;
+                    _sortLabel = choice.$2;
+                  });
+                  _loadFirst();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: ('SortName', '文件名'), child: Text('文件名')),
+                  PopupMenuItem(
+                    value: ('DateCreated', '加入日期'),
+                    child: Text('加入日期'),
+                  ),
+                  PopupMenuItem(
+                    value: ('CommunityRating', '评分'),
+                    child: Text('评分'),
+                  ),
+                  PopupMenuItem(
+                    value: ('ProductionYear', '年份'),
+                    child: Text('年份'),
+                  ),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: kSurface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.sort_rounded, size: 18),
+                      const SizedBox(width: 6),
+                      Text(_sortLabel),
+                    ],
+                  ),
+                ),
               ),
+              IconButton(
+                tooltip: _descending ? '降序' : '升序',
+                icon: Icon(
+                  _descending
+                      ? Icons.arrow_downward_rounded
+                      : Icons.arrow_upward_rounded,
+                  size: 20,
+                ),
+                onPressed: () {
+                  setState(() => _descending = !_descending);
+                  _loadFirst();
+                },
+              ),
+              const Spacer(),
+              Text('$_total 项目', style: const TextStyle(color: kTextDim)),
             ],
           ),
         ),
@@ -992,26 +1325,67 @@ class _FolderTabState extends State<_FolderTab> {
           if (items.isEmpty) {
             return const _EmptyView(message: '这个文件夹是空的');
           }
-          return GridView.builder(
-            padding: const EdgeInsets.all(18),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 176,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 20,
-              childAspectRatio: 0.56,
-            ),
-            itemCount: items.length,
-            itemBuilder: (context, i) {
-              final item = items[i];
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: kSurface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.sort_rounded, size: 18),
+                          SizedBox(width: 6),
+                          Text('文件名'),
+                          SizedBox(width: 4),
+                          Icon(Icons.arrow_upward_rounded, size: 16),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${items.length} 项目',
+                      style: const TextStyle(color: kTextDim),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: GridView.builder(
+                  padding: const EdgeInsets.all(18),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 176,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 20,
+                    childAspectRatio: 0.56,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (context, i) {
+                    final item = items[i];
               if (item.isFolder || item.type == 'BoxSet') {
-                return _FolderCard(item: item, onTap: () => _open(item));
+                return _FolderCard(api: widget.api, item: item, onTap: () => _open(item));
               }
-              return _PosterCard(
-                api: widget.api,
-                item: item,
-                onTap: () => _open(item),
-              );
-            },
+                    return _PosterCard(
+                      api: widget.api,
+                      item: item,
+                      onTap: () => _open(item),
+                    );
+                  },
+                ),
+              ),
+            ],
           );
         },
       ),
@@ -1020,8 +1394,13 @@ class _FolderTabState extends State<_FolderTab> {
 }
 
 class _FolderCard extends StatelessWidget {
-  const _FolderCard({required this.item, required this.onTap});
+  const _FolderCard({
+    required this.api,
+    required this.item,
+    required this.onTap,
+  });
 
+  final EmbyApi api;
   final MediaItem item;
   final VoidCallback onTap;
 
@@ -1035,26 +1414,55 @@ class _FolderCard extends StatelessWidget {
         children: [
           Expanded(
             child: Container(
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [kSurfaceHi, kSurface],
-                ),
+              decoration: _cardDecoration(),
+              child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 14,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.folder_rounded,
-                size: 64,
-                color: kAccent,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Folder cover: Emby serves a Primary image for
+                    // folders/collections when one exists (poster or
+                    // generated collage); fall back to a folder glyph.
+                    Image.network(
+                      api.posterUrl(item.id),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [kSurfaceHi, kSurface],
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.folder_rounded,
+                          size: 64,
+                          color: kAccent,
+                        ),
+                      ),
+                      loadingBuilder: (_, child, progress) => progress == null
+                          ? child
+                          : Container(color: kSurface),
+                    ),
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.folder_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
