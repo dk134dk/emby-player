@@ -108,6 +108,11 @@ class EmbyApi {
       Uri.parse('$_base$path').replace(queryParameters: query);
 
   Future<dynamic> _getJson(String path, [Map<String, String>? query]) async {
+    // Resume/NextUp return zeroed UserData (position 00:00) unless
+    // user data is explicitly enabled.
+    if (path.contains('/Items') || path.contains('/Shows/')) {
+      query = {...?query, 'EnableUserData': 'true'};
+    }
     final http.Response res;
     try {
       res = await _client

@@ -93,6 +93,28 @@ class PortableStore {
     );
   }
 
+  /// Synchronous read for values needed before async init finishes
+  /// (e.g. decoder mode when constructing the player). Desktop reads
+  /// settings.json directly; elsewhere returns the in-memory cache.
+  static final Map<String, Object?> syncCache = {};
+
+  static String? getStringSync(String key) {
+    final cached = syncCache[key];
+    if (cached is String) return cached;
+    final file = _settingsFile;
+    if (file == null) return null;
+    try {
+      if (!file.existsSync()) return null;
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is Map && decoded[key] is String) {
+        return decoded[key] as String;
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
   static Future<String?> getString(String key) async {
     final value = (await _readAll())[key];
     return value is String ? value : null;
@@ -104,6 +126,7 @@ class PortableStore {
   }
 
   static Future<void> setValue(String key, Object value) async {
+    syncCache[key] = value;
     final values = await _readAll();
     values[key] = value;
     await _writeAll(values);

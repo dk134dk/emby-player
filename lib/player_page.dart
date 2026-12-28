@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'emby_api.dart';
 import 'models.dart';
 import 'portable_store.dart';
+import 'subtitle_cat.dart';
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.api, required this.item});
@@ -27,10 +30,31 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   // Other platforms keep their platform default (Android: mediacodec).
   late final VideoController _controller = VideoController(
     _player,
-    configuration: VideoControllerConfiguration(
-      hwdec: Platform.isWindows ? 'd3d11va' : null,
-    ),
+    configuration: VideoControllerConfiguration(hwdec: _hwdecMode()),
   );
+
+  /// Decoder mode from Settings: auto / hard / hard-copy / soft.
+  /// Default is hard (zero-copy d3d11va on Windows, mediacodec on
+  /// Android) because auto can pick a copy-back path that drops
+  /// frames on Intel iGPUs.
+  static String? _hwdecMode() {
+    final mode = PortableStore.getStringSync('decoder_mode') ?? 'hard';
+    switch (mode) {
+      case 'soft':
+        return 'no';
+      case 'auto':
+        return 'auto-safe';
+      case 'hard-copy':
+        if (Platform.isWindows) return 'd3d11va-copy';
+        if (Platform.isAndroid) return 'mediacodec-copy';
+        return 'auto-copy';
+      case 'hard':
+      default:
+        if (Platform.isWindows) return 'd3d11va';
+        if (Platform.isAndroid) return 'mediacodec';
+        return 'auto';
+    }
+  }
 
   PlaybackSource? _source;
   String? _error;
@@ -49,6 +73,128 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   BoxFit _fit = BoxFit.contain;
   Timer? _sleepTimer;
   int? _sleepMinutes;
+  // Gesture / shortcut settings (Settings page, portable store).
+  double _seekStep = 10;
+  bool _doubleTapSeek = true;
+  bool _swipeSeek = true;
+  bool _verticalGesture = true;
+  String _singleTapAction = 'chrome';
+  String _doubleTapCenter = 'playpause';
+  String? _hud;
+  Timer? _hudTimer;
+  Offset? _doubleTapPos;
+  double _dragSeekSeconds = 0;
+  bool _muted = false;
+  double _brightness = 0;
+
+  void _showHud(String text) {
+    if (!mounted) return;
+    setState(() => _hud = text);
+    _hudTimer?.cancel();
+    _hudTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _hud = null);
+    });
+  }
+
+  Future<void> _seekBy(double seconds) async {
+    final target = _player.state.position +
+        Duration(milliseconds: (seconds * 1000).round());
+    final duration = _player.state.duration;
+    final clamped = target < Duration.zero
+        ? Duration.zero
+        : (duration > Duration.zero && target > duration
+            ? duration
+            : target);
+    await _player.seek(clamped);
+    _showHud(
+      '${seconds >= 0 ? '+' : ''}${seconds.round()}s  '
+      '${formatDuration(clamped)} / ${formatDuration(duration)}',
+    );
+  }
+
+  Future<void> _togglePlay() async {
+    await _player.playOrPause();
+    _showHud(_player.state.playing ? '播放' : '暂停');
+  }
+
+  Future<void> _toggleFullscreen() async {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      final full = await windowManager.isFullScreen();
+      await windowManager.setFullScreen(!full);
+    } else {
+      await SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.immersiveSticky,
+      );
+    }
+  }
+
+  Future<void> _loadGestureSettings() async {
+    final step = await PortableStore.getDouble('seek_step');
+    final dt = await PortableStore.getString('gesture_double_tap_seek');
+    final swipe = await PortableStore.getString('gesture_swipe_seek');
+    final vertical = await PortableStore.getString('gesture_vertical');
+    final single = await PortableStore.getString('single_tap_action');
+    final center = await PortableStore.getString('double_tap_center');
+    if (!mounted) return;
+    setState(() {
+      _seekStep = step ?? 10;
+      _doubleTapSeek = dt != 'off';
+      _swipeSeek = swipe != 'off';
+      _verticalGesture = vertical != 'off';
+      _singleTapAction = single ?? 'chrome';
+      _doubleTapCenter = center ?? 'playpause';
+    });
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.keyK) {
+      unawaited(_togglePlay());
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.keyJ) {
+      unawaited(_seekBy(-_seekStep));
+    } else if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.keyL) {
+      unawaited(_seekBy(_seekStep));
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      final v = (_player.state.volume + 5).clamp(0, 100).toDouble();
+      unawaited(_player.setVolume(v));
+      _showHud('音量 ${v.round()}');
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      final v = (_player.state.volume - 5).clamp(0, 100).toDouble();
+      unawaited(_player.setVolume(v));
+      _showHud('音量 ${v.round()}');
+    } else if (key == LogicalKeyboardKey.keyF ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      unawaited(_toggleFullscreen());
+    } else if (key == LogicalKeyboardKey.escape) {
+      unawaited(() async {
+        if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+          if (await windowManager.isFullScreen()) {
+            await windowManager.setFullScreen(false);
+          }
+        }
+      }());
+    } else if (key == LogicalKeyboardKey.keyM) {
+      _muted = !_muted;
+      unawaited(_player.setVolume(_muted ? 0 : 60));
+      _showHud(_muted ? '静音' : '取消静音');
+    } else if (key == LogicalKeyboardKey.bracketLeft) {
+      _rate = (_rate - 0.25).clamp(0.25, 5);
+      unawaited(_player.setRate(_rate));
+      _showHud('倍速 ${_rate}x');
+    } else if (key == LogicalKeyboardKey.bracketRight) {
+      _rate = (_rate + 0.25).clamp(0.25, 5);
+      unawaited(_player.setRate(_rate));
+      _showHud('倍速 ${_rate}x');
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
 
   void _pokeChrome() {
     if (!_chromeVisible && mounted) setState(() => _chromeVisible = true);
@@ -138,6 +284,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadGestureSettings());
     // libmpv reports open/decode failures asynchronously; without this
     // a dead remote .strm just shows a black screen forever.
     _errorSub = _player.stream.error.listen((e) {
@@ -206,6 +353,149 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } catch (_) {
       // A broken mpv.conf must not block playback.
     }
+    // Subtitle style from Settings wins over mpv.conf.
+    try {
+      final size = await PortableStore.getDouble('sub_font_size');
+      final opacity = await PortableStore.getDouble('sub_opacity');
+      final border = await PortableStore.getDouble('sub_border_size');
+      final font = await PortableStore.getString('sub_font');
+      if (size != null) {
+        await platform.setProperty('sub-font-size', size.round().toString());
+      }
+      if (opacity != null) {
+        final alpha = (opacity.clamp(0.1, 1.0) * 255).round();
+        await platform.setProperty(
+          'sub-color',
+          '#${alpha.toRadixString(16).padLeft(2, '0')}FFFFFF',
+        );
+      }
+      if (border != null) {
+        await platform.setProperty(
+          'sub-border-size',
+          border.toStringAsFixed(1),
+        );
+      }
+      if (font != null && font.isNotEmpty) {
+        await platform.setProperty('sub-font', font);
+      }
+    } catch (_) {
+      // Style is best-effort.
+    }
+  }
+
+  /// Language preference score: simplified Chinese first, then
+  /// traditional, then any Chinese, then English (owner's habit
+  /// from HGhubX subtitle selection).
+  int _langScore(String? language, String? title) {
+    final text = '${language ?? ''} ${title ?? ''}'.toLowerCase();
+    if (text.contains('简体') ||
+        text.contains('简中') ||
+        text.contains('chs') ||
+        text.contains('zh-hans') ||
+        text.contains('zh_hans') ||
+        text.contains('sc')) {
+      return 100;
+    }
+    if (text.contains('繁体') ||
+        text.contains('繁中') ||
+        text.contains('cht') ||
+        text.contains('zh-hant') ||
+        text.contains('zh_hant') ||
+        text.contains('tc')) {
+      return 80;
+    }
+    if (text.contains('中文') ||
+        text.contains('chi') ||
+        text.contains('zho') ||
+        text.contains('zh')) {
+      return 60;
+    }
+    if (text.contains('eng') || text.contains('en')) return 10;
+    return 0;
+  }
+
+  /// Auto-select Chinese subtitle/audio after opening. Embedded
+  /// tracks first; if no Chinese embedded subtitle, load the best
+  /// external subtitle from the server.
+  Future<void> _autoSelectTracks(PlaybackSource source) async {
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!mounted) return;
+    try {
+      final audioTracks = _player.state.tracks.audio
+          .where((t) => t.id != 'no' && t.id != 'auto')
+          .toList();
+      AudioTrack? bestAudio;
+      var bestAudioScore = 0;
+      for (final t in audioTracks) {
+        final score = _langScore(t.language, t.title);
+        if (score > bestAudioScore) {
+          bestAudioScore = score;
+          bestAudio = t;
+        }
+      }
+      if (bestAudio != null && bestAudioScore >= 60) {
+        await _player.setAudioTrack(bestAudio);
+      }
+
+      final subTracks = _player.state.tracks.subtitle
+          .where((t) => t.id != 'no' && t.id != 'auto')
+          .toList();
+      SubtitleTrack? bestSub;
+      var bestSubScore = 0;
+      for (final t in subTracks) {
+        final score = _langScore(t.language, t.title);
+        if (score > bestSubScore) {
+          bestSubScore = score;
+          bestSub = t;
+        }
+      }
+      if (bestSub != null && bestSubScore >= 60) {
+        await _player.setSubtitleTrack(bestSub);
+        return;
+      }
+      EmbyStream? bestExternal;
+      var bestExternalScore = 0;
+      for (final stream in source.externalSubtitles) {
+        final score = _langScore(stream.language, stream.label);
+        if (score > bestExternalScore) {
+          bestExternalScore = score;
+          bestExternal = stream;
+        }
+      }
+      if (bestExternal != null && bestExternalScore >= 60) {
+        await _player.setSubtitleTrack(
+          SubtitleTrack.uri(
+            widget.api.externalSubtitleUrl(
+              widget.item.id,
+              source,
+              bestExternal,
+            ),
+            title: bestExternal.label,
+            language: bestExternal.language,
+          ),
+        );
+        return;
+      }
+      // No Chinese subtitle on the server: try 番号 lookup on
+      // SubtitleCat (same behaviour as the owner's HGhubX).
+      final autoSub = await PortableStore.getString('auto_subtitle');
+      if (autoSub == 'off') return;
+      final title = widget.item.seriesName == null
+          ? widget.item.name
+          : '${widget.item.seriesName} ${widget.item.name}';
+      final candidate = await SubtitleCat().bestForTitle(title);
+      if (candidate != null && mounted) {
+        await _player.setSubtitleTrack(
+          SubtitleTrack.uri(
+            candidate.url,
+            title: 'SubtitleCat ${candidate.language}',
+            language: candidate.language,
+          ),
+        );
+      }
+    } catch (_) {
+      // Auto-selection is best-effort; manual menus still work.
+    }
   }
 
   Future<void> _refreshStats() async {
@@ -254,6 +544,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await _player.open(Media(source.streamUrl, start: start), play: true);
       final defaultRate = await PortableStore.getDouble('default_rate') ?? 1.0;
       if (defaultRate != 1.0) await _player.setRate(defaultRate);
+      final defaultVolume = await PortableStore.getDouble('default_volume');
+      if (defaultVolume != null) {
+        await _player.setVolume(defaultVolume.clamp(0, 100));
+      }
+      unawaited(_autoSelectTracks(source));
       _started = true;
       await widget.api.reportStart(
         widget.item.id,
@@ -442,7 +737,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: MouseRegion(
+      body: Focus(
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: MouseRegion(
         onHover: (_) => _pokeChrome(),
         child: Stack(
           fit: StackFit.expand,
@@ -498,6 +796,114 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       color: Colors.white,
                       fontSize: 13,
                       height: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+            // Gesture layer (above video, below chrome; bottom strip
+            // left free for the built-in control bar). Gestures never
+            // wake the chrome, mirroring the owner's HGhubX habit.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 96,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () {
+                      if (_singleTapAction == 'playpause') {
+                        unawaited(_togglePlay());
+                      } else if (_chromeVisible) {
+                        _chromeTimer?.cancel();
+                        setState(() => _chromeVisible = false);
+                      } else {
+                        _pokeChrome();
+                      }
+                    },
+                    onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
+                    onDoubleTap: () {
+                      final x = _doubleTapPos?.dx ?? width / 2;
+                      if (_doubleTapSeek && x < width / 3) {
+                        unawaited(_seekBy(-_seekStep));
+                      } else if (_doubleTapSeek && x > width * 2 / 3) {
+                        unawaited(_seekBy(_seekStep));
+                      } else if (_doubleTapCenter == 'fullscreen') {
+                        unawaited(_toggleFullscreen());
+                      } else {
+                        unawaited(_togglePlay());
+                      }
+                    },
+                    onHorizontalDragStart: (_) => _dragSeekSeconds = 0,
+                    onHorizontalDragUpdate: (d) {
+                      if (!_swipeSeek) return;
+                      // Full-width swipe = 6x the configured step.
+                      _dragSeekSeconds +=
+                          d.delta.dx / width * _seekStep * 6;
+                      final target = _player.state.position +
+                          Duration(
+                            milliseconds:
+                                (_dragSeekSeconds * 1000).round(),
+                          );
+                      _showHud(
+                        '${_dragSeekSeconds >= 0 ? '+' : ''}'
+                        '${_dragSeekSeconds.round()}s  '
+                        '${formatDuration(target < Duration.zero ? Duration.zero : target)}',
+                      );
+                    },
+                    onHorizontalDragEnd: (_) {
+                      if (!_swipeSeek || _dragSeekSeconds == 0) return;
+                      unawaited(_seekBy(_dragSeekSeconds));
+                      _dragSeekSeconds = 0;
+                    },
+                    onVerticalDragUpdate: (d) {
+                      if (!_verticalGesture) return;
+                      final x = d.localPosition.dx;
+                      if (x < width / 2) {
+                        _brightness =
+                            (_brightness - d.delta.dy * 0.2).clamp(-50, 50);
+                        final platform = _player.platform;
+                        if (platform is NativePlayer) {
+                          unawaited(
+                            platform.setProperty(
+                              'brightness',
+                              _brightness.round().toString(),
+                            ),
+                          );
+                        }
+                        _showHud('亮度 ${_brightness.round()}');
+                      } else {
+                        final v = (_player.state.volume -
+                                d.delta.dy * 0.25)
+                            .clamp(0, 100)
+                            .toDouble();
+                        unawaited(_player.setVolume(v));
+                        _showHud('音量 ${v.round()}');
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+            if (_hud != null)
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _hud!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -589,6 +995,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

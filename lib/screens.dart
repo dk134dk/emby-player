@@ -49,17 +49,67 @@ Widget _networkImage(
   );
 }
 
-/// Backdrop with poster fallback (many items have no backdrop art).
+/// Image with a fallback chain: tries each URL in order until one
+/// loads. Episodes often have no backdrop/still of their own, so we
+/// fall back to the series backdrop/poster.
+class _FallbackImage extends StatefulWidget {
+  const _FallbackImage(this.urls);
+
+  final List<String> urls;
+
+  @override
+  State<_FallbackImage> createState() => _FallbackImageState();
+}
+
+class _FallbackImageState extends State<_FallbackImage> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_index >= widget.urls.length) {
+      return Container(
+        color: kSurfaceHi,
+        alignment: Alignment.center,
+        child: const Icon(Icons.movie_outlined, size: 40, color: kTextDim),
+      );
+    }
+    return Image.network(
+      widget.urls[_index],
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _index++);
+        });
+        return Container(color: kSurface);
+      },
+      loadingBuilder: (_, child, progress) => progress == null
+          ? child
+          : Container(color: kSurface),
+    );
+  }
+}
+
+/// Backdrop with series/poster fallbacks.
 Widget _backdropImage(EmbyApi api, MediaItem item, {int maxWidth = 1280}) {
-  return Image.network(
+  return _FallbackImage([
     api.backdropUrl(item.id, maxWidth: maxWidth),
-    fit: BoxFit.cover,
-    errorBuilder: (_, _, _) =>
-        _networkImage(api.posterUrl(item.id, maxWidth: 800)),
-    loadingBuilder: (_, child, progress) => progress == null
-        ? child
-        : Container(color: kSurface),
-  );
+    if (item.parentBackdropItemId != null)
+      api.backdropUrl(item.parentBackdropItemId!, maxWidth: maxWidth),
+    if (item.seriesId != null)
+      api.backdropUrl(item.seriesId!, maxWidth: maxWidth),
+    if (item.seriesId != null) api.posterUrl(item.seriesId!, maxWidth: 800),
+    api.posterUrl(item.id, maxWidth: 800),
+  ]);
+}
+
+/// Poster with series fallback (episode stills are often missing).
+Widget _posterImage(EmbyApi api, MediaItem item, {int maxWidth = 400}) {
+  return _FallbackImage([
+    api.posterUrl(item.id, maxWidth: maxWidth),
+    if (item.seriesId != null) api.posterUrl(item.seriesId!, maxWidth: maxWidth),
+    if (item.parentBackdropItemId != null)
+      api.backdropUrl(item.parentBackdropItemId!, maxWidth: maxWidth),
+  ]);
 }
 
 Widget _progressBar(double? percent) {
@@ -808,9 +858,11 @@ class _ContinueRow extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   Text(
-                    item.isEpisode
-                        ? '${item.displayTitle} · 还剩 ${formatDuration(item.duration - item.resumePosition)}'
-                        : '还剩 ${formatDuration(item.duration - item.resumePosition)}',
+                    [
+                      if (item.isEpisode) item.displayTitle,
+                      if (item.duration > Duration.zero)
+                        '还剩 ${formatDuration(item.duration - item.resumePosition)}',
+                    ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: kTextDim, fontSize: 12),
@@ -1715,7 +1767,7 @@ class _PosterCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    _networkImage(api.posterUrl(item.id)),
+                    _posterImage(api, item),
                     if (item.communityRating != null)
                       Positioned(
                         left: 8,
@@ -2021,9 +2073,7 @@ class _DetailPageState extends State<DetailPage> {
                         decoration: _cardDecoration(),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(14),
-                          child: _networkImage(
-                            widget.api.posterUrl(item.id, maxWidth: 400),
-                          ),
+                          child: _posterImage(widget.api, item),
                         ),
                       ),
                       const SizedBox(width: 18),
@@ -2280,10 +2330,7 @@ class _DetailPageState extends State<DetailPage> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      _networkImage(
-                        widget.api.posterUrl(ep.id, maxWidth: 400),
-                        fallbackIcon: Icons.live_tv_outlined,
-                      ),
+                      _posterImage(widget.api, ep),
                       const Center(
                         child: Icon(
                           Icons.play_circle_fill_rounded,
@@ -2357,14 +2404,143 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   double _defaultRate = 1.0;
+  double _subFontSize = 44;
+  double _subOpacity = 1.0;
+  double _subBorder = 2;
+  String _subFont = 'sans-serif';
+  double _defaultVolume = 60;
+  bool _autoSubtitle = true;
+  double _seekStep = 10;
+  bool _doubleTapSeek = true;
+  bool _swipeSeek = true;
+  bool _verticalGesture = true;
+  String _singleTapAction = 'chrome';
+  String _doubleTapCenter = 'playpause';
+  String _decoderMode = 'hard';
 
   @override
   void initState() {
     super.initState();
-    PortableStore.getDouble('default_rate').then((rate) {
+    () async {
+      final rate = await PortableStore.getDouble('default_rate');
+      final size = await PortableStore.getDouble('sub_font_size');
+      final opacity = await PortableStore.getDouble('sub_opacity');
+      final border = await PortableStore.getDouble('sub_border_size');
+      final font = await PortableStore.getString('sub_font');
+      final volume = await PortableStore.getDouble('default_volume');
+      final autoSub = await PortableStore.getString('auto_subtitle');
+      final seekStep = await PortableStore.getDouble('seek_step');
+      final dtSeek = await PortableStore.getString('gesture_double_tap_seek');
+      final swipeSeek = await PortableStore.getString('gesture_swipe_seek');
+      final vertical = await PortableStore.getString('gesture_vertical');
+      final singleTap = await PortableStore.getString('single_tap_action');
+      final dtCenter = await PortableStore.getString('double_tap_center');
+      final decoder = await PortableStore.getString('decoder_mode');
       if (!mounted) return;
-      setState(() => _defaultRate = rate ?? 1.0);
-    });
+      setState(() {
+        _defaultRate = rate ?? 1.0;
+        _subFontSize = size ?? 44;
+        _subOpacity = opacity ?? 1.0;
+        _subBorder = border ?? 2;
+        _subFont = font ?? 'sans-serif';
+        _defaultVolume = volume ?? 60;
+        _autoSubtitle = autoSub != 'off';
+        _seekStep = seekStep ?? 10;
+        _doubleTapSeek = dtSeek != 'off';
+        _swipeSeek = swipeSeek != 'off';
+        _verticalGesture = vertical != 'off';
+        _singleTapAction = singleTap ?? 'chrome';
+        _doubleTapCenter = dtCenter ?? 'playpause';
+        _decoderMode = decoder ?? 'hard';
+      });
+    }();
+  }
+
+
+  Widget _choiceTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required List<(String, String)> options,
+    required String current,
+    required Future<void> Function(String) onPick,
+  }) {
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () async {
+        final picked = await showModalBottomSheet<String>(
+          context: context,
+          backgroundColor: kSurface,
+          builder: (sheetContext) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                ListTile(title: Text(title)),
+                for (final (value, label) in options)
+                  ListTile(
+                    leading: Icon(
+                      value == current
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      color: value == current ? kAccent : null,
+                    ),
+                    title: Text(label),
+                    onTap: () => Navigator.pop(sheetContext, value),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (picked != null) await onPick(picked);
+      },
+    );
+  }
+
+  Widget _toggleTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required Future<void> Function(bool) onChanged,
+  }) {
+    return SwitchListTile(
+      secondary: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      value: value,
+      activeThumbColor: kAccent,
+      onChanged: (v) => onChanged(v),
+    );
+  }
+
+  Widget _sliderTile({
+    required String title,
+    required double value,
+    required double min,
+    required double max,
+    required String display,
+    required ValueChanged<double> onChanged,
+    required VoidCallback onDone,
+  }) {
+    return ListTile(
+      title: Row(
+        children: [
+          Expanded(child: Text(title)),
+          Text(display, style: const TextStyle(color: kTextDim)),
+        ],
+      ),
+      subtitle: Slider(
+        value: value,
+        min: min,
+        max: max,
+        activeColor: kAccent,
+        onChanged: onChanged,
+        onChangeEnd: (_) => onDone(),
+      ),
+    );
   }
 
   Future<void> _pickRate() async {
@@ -2442,6 +2618,241 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text('${_defaultRate}x'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: _pickRate,
+          ),
+          _sliderTile(
+            title: '默认音量',
+            value: _defaultVolume,
+            min: 0,
+            max: 100,
+            display: '${_defaultVolume.round()}',
+            onChanged: (v) => setState(() => _defaultVolume = v),
+            onDone: () =>
+                PortableStore.setValue('default_volume', _defaultVolume),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.subtitles_outlined),
+            title: const Text('番号自动字幕'),
+            subtitle: const Text('无中文内嵌/外挂字幕时，按番号去 SubtitleCat 搜简体字幕'),
+            value: _autoSubtitle,
+            activeThumbColor: kAccent,
+            onChanged: (v) async {
+              setState(() => _autoSubtitle = v);
+              await PortableStore.setValue(
+                'auto_subtitle',
+                v ? 'on' : 'off',
+              );
+            },
+          ),
+          _choiceTile(
+            icon: Icons.memory_outlined,
+            title: '解码方式',
+            subtitle: switch (_decoderMode) {
+              'auto' => '自动（mpv auto-safe）',
+              'soft' => '软解（CPU 解码，兼容性最好、最耗电）',
+              'hard-copy' => '硬解兼容模式（copy-back）',
+              _ => '硬解（零拷贝，Intel 核显推荐）',
+            },
+            options: const [
+              ('hard', '硬解（零拷贝）'),
+              ('hard-copy', '硬解兼容模式（copy-back）'),
+              ('auto', '自动'),
+              ('soft', '软解'),
+            ],
+            current: _decoderMode,
+            onPick: (v) async {
+              await PortableStore.setValue('decoder_mode', v);
+              if (mounted) setState(() => _decoderMode = v);
+            },
+          ),
+          _section('手势与快捷键'),
+          _choiceTile(
+            icon: Icons.fast_forward_outlined,
+            title: '快进/快退幅度',
+            subtitle: '双击和方向键每次 ${_seekStep.round()} 秒，横滑按此倍数放大',
+            options: const [
+              ('5', '5 秒'),
+              ('10', '10 秒'),
+              ('15', '15 秒'),
+              ('20', '20 秒'),
+              ('30', '30 秒'),
+              ('60', '60 秒'),
+            ],
+            current: '${_seekStep.round()}',
+            onPick: (v) async {
+              final step = double.parse(v);
+              await PortableStore.setValue('seek_step', step);
+              if (mounted) setState(() => _seekStep = step);
+            },
+          ),
+          _toggleTile(
+            icon: Icons.touch_app_outlined,
+            title: '双击左右快进/快退',
+            subtitle: '双击屏幕左/右三分之一区域',
+            value: _doubleTapSeek,
+            onChanged: (v) async {
+              setState(() => _doubleTapSeek = v);
+              await PortableStore.setValue(
+                'gesture_double_tap_seek',
+                v ? 'on' : 'off',
+              );
+            },
+          ),
+          _toggleTile(
+            icon: Icons.swipe_outlined,
+            title: '横滑快进/快退',
+            subtitle: '左右滑动屏幕，幅度跟随滑动距离',
+            value: _swipeSeek,
+            onChanged: (v) async {
+              setState(() => _swipeSeek = v);
+              await PortableStore.setValue(
+                'gesture_swipe_seek',
+                v ? 'on' : 'off',
+              );
+            },
+          ),
+          _toggleTile(
+            icon: Icons.brightness_6_outlined,
+            title: '竖滑亮度/音量',
+            subtitle: '左半屏调亮度，右半屏调音量',
+            value: _verticalGesture,
+            onChanged: (v) async {
+              setState(() => _verticalGesture = v);
+              await PortableStore.setValue(
+                'gesture_vertical',
+                v ? 'on' : 'off',
+              );
+            },
+          ),
+          _choiceTile(
+            icon: Icons.ads_click_outlined,
+            title: '单击屏幕',
+            subtitle: _singleTapAction == 'chrome' ? '显示/隐藏控件' : '播放/暂停',
+            options: const [
+              ('chrome', '显示/隐藏控件'),
+              ('playpause', '播放/暂停'),
+            ],
+            current: _singleTapAction,
+            onPick: (v) async {
+              await PortableStore.setValue('single_tap_action', v);
+              if (mounted) setState(() => _singleTapAction = v);
+            },
+          ),
+          _choiceTile(
+            icon: Icons.fullscreen_outlined,
+            title: '双击屏幕中间',
+            subtitle: _doubleTapCenter == 'fullscreen' ? '全屏/退出全屏' : '播放/暂停',
+            options: const [
+              ('playpause', '播放/暂停'),
+              ('fullscreen', '全屏/退出全屏'),
+            ],
+            current: _doubleTapCenter,
+            onPick: (v) async {
+              await PortableStore.setValue('double_tap_center', v);
+              if (mounted) setState(() => _doubleTapCenter = v);
+            },
+          ),
+          const ListTile(
+            leading: Icon(Icons.keyboard_outlined),
+            title: Text('PC 快捷键'),
+            subtitle: Text(
+              '空格/K 播放暂停 · ←/→ 或 J/L 快退快进 · ↑/↓ 音量 · '
+              'F/回车 全屏 · Esc 退出全屏 · M 静音 · [ ] 倍速',
+            ),
+          ),
+          _section('字幕样式'),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            decoration: BoxDecoration(
+              color: Colors.black,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '字幕预览 Subtitle Preview',
+              style: TextStyle(
+                fontFamily: _subFont == 'sans-serif' ? null : _subFont,
+                fontSize: _subFontSize.clamp(10, 60) * 0.55,
+                color: Colors.white.withValues(alpha: _subOpacity),
+                shadows: [
+                  Shadow(
+                    color: Colors.black,
+                    blurRadius: _subBorder * 2,
+                    offset: const Offset(1, 1),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _sliderTile(
+            title: '字号',
+            value: _subFontSize,
+            min: 10,
+            max: 60,
+            display: '${_subFontSize.round()}',
+            onChanged: (v) => setState(() => _subFontSize = v),
+            onDone: () =>
+                PortableStore.setValue('sub_font_size', _subFontSize),
+          ),
+          _sliderTile(
+            title: '不透明度',
+            value: _subOpacity,
+            min: 0.1,
+            max: 1.0,
+            display: '${(_subOpacity * 100).round()}%',
+            onChanged: (v) => setState(() => _subOpacity = v),
+            onDone: () => PortableStore.setValue('sub_opacity', _subOpacity),
+          ),
+          _sliderTile(
+            title: '描边',
+            value: _subBorder,
+            min: 0,
+            max: 6,
+            display: _subBorder.toStringAsFixed(1),
+            onChanged: (v) => setState(() => _subBorder = v),
+            onDone: () =>
+                PortableStore.setValue('sub_border_size', _subBorder),
+          ),
+          ListTile(
+            leading: const Icon(Icons.font_download_outlined),
+            title: const Text('字幕字体'),
+            subtitle: Text(_subFont),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              const fonts = [
+                'sans-serif',
+                'Microsoft YaHei UI',
+                'KaiTi',
+                'STKaiti',
+                'SimSun',
+              ];
+              final picked = await showModalBottomSheet<String>(
+                context: context,
+                backgroundColor: kSurface,
+                builder: (sheetContext) => SafeArea(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      const ListTile(title: Text('字幕字体（系统已安装）')),
+                      for (final f in fonts)
+                        ListTile(
+                          leading: Icon(
+                            f == _subFont
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            color: f == _subFont ? kAccent : null,
+                          ),
+                          title: Text(f),
+                          onTap: () => Navigator.pop(sheetContext, f),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+              if (picked == null) return;
+              await PortableStore.setValue('sub_font', picked);
+              if (mounted) setState(() => _subFont = picked);
+            },
           ),
           _section('数据'),
           ListTile(

@@ -89,6 +89,7 @@ class MediaItem {
     this.isFavorite = false,
     this.isPlayed = false,
     this.unplayedCount,
+    this.parentBackdropItemId,
   });
 
   final String id;
@@ -116,6 +117,7 @@ class MediaItem {
   final bool isFavorite;
   final bool isPlayed;
   final int? unplayedCount;
+  final String? parentBackdropItemId;
 
   bool get isFolder => type == 'Folder' || type == 'CollectionFolder';
 
@@ -172,6 +174,7 @@ class MediaItem {
       isFavorite: userData?['IsFavorite'] == true,
       isPlayed: userData?['Played'] == true,
       unplayedCount: (userData?['UnplayedItemCount'] as num?)?.toInt(),
+      parentBackdropItemId: j['ParentBackdropItemId']?.toString(),
     );
   }
 }
