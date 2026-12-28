@@ -367,7 +367,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       // A broken mpv.conf must not block playback.
     }
     // Subtitle style from Settings wins over mpv.conf.
+    // ASS subtitles ignore sub-font-size/sub-color unless the style
+    // is forced over the script's own styling.
     try {
+      await platform.setProperty('sub-ass-override', 'force');
       final size = await PortableStore.getDouble('sub_font_size');
       final opacity = await PortableStore.getDouble('sub_opacity');
       final border = await PortableStore.getDouble('sub_border_size');
@@ -548,6 +551,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       'frame-drop-count',
       'decoder-frame-drop-count',
       'demuxer-cache-duration',
+      'sub-font-size',
+      'sub-color',
     ];
     final next = <String, String>{};
     for (final k in keys) {
@@ -580,6 +585,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await _applyMpvTuning();
       final start = widget.item.hasResume ? widget.item.resumePosition : null;
       await _player.open(Media(source.streamUrl, start: start), play: true);
+      // Re-apply after open: loading media can reset subtitle style
+      // properties, which made Settings style appear ineffective.
+      await _applyMpvTuning();
       final defaultRate = await PortableStore.getDouble('default_rate') ?? 1.0;
       if (defaultRate != 1.0) await _player.setRate(defaultRate);
       final defaultVolume = await PortableStore.getDouble('default_volume');
@@ -829,7 +837,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     '@${_stats['container-fps'] ?? '-'}fps\n'
                     '掉帧: 渲染 ${_stats['frame-drop-count'] ?? '-'} / '
                     '解码 ${_stats['decoder-frame-drop-count'] ?? '-'}\n'
-                    '缓存: ${_stats['demuxer-cache-duration'] ?? '-'}s',
+                    '缓存: ${_stats['demuxer-cache-duration'] ?? '-'}s\n'
+                    '字幕: 字号 ${_stats['sub-font-size'] ?? '-'} '
+                    '颜色 ${_stats['sub-color'] ?? '-'}',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 13,

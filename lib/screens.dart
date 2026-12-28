@@ -65,6 +65,16 @@ class _FallbackImage extends StatefulWidget {
 
 class _FallbackImageState extends State<_FallbackImage> {
   int _index = 0;
+  final Set<int> _failed = {};
+
+  @override
+  void didUpdateWidget(_FallbackImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.urls.join() != widget.urls.join()) {
+      _index = 0;
+      _failed.clear();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,9 +89,13 @@ class _FallbackImageState extends State<_FallbackImage> {
       widget.urls[_index],
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _index++);
-        });
+        // errorBuilder can fire repeatedly for the same failure;
+        // only advance once per URL or fallbacks get skipped.
+        if (_failed.add(_index)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _index++);
+          });
+        }
         return Container(color: kSurface);
       },
       loadingBuilder: (_, child, progress) => progress == null
@@ -92,15 +106,22 @@ class _FallbackImageState extends State<_FallbackImage> {
 }
 
 /// Backdrop with series/poster fallbacks.
-Widget _backdropImage(EmbyApi api, MediaItem item, {int maxWidth = 1280}) {
+Widget _backdropImage(EmbyApi api, MediaItem item, {int maxWidth = 1920}) {
   return _FallbackImage([
     api.backdropUrl(item.id, maxWidth: maxWidth),
+    if (item.thumbImageTag != null)
+      api.thumbUrl(item.id, maxWidth: maxWidth, tag: item.thumbImageTag),
     if (item.parentBackdropItemId != null)
       api.backdropUrl(item.parentBackdropItemId!, maxWidth: maxWidth),
     if (item.seriesId != null)
       api.backdropUrl(item.seriesId!, maxWidth: maxWidth),
-    if (item.seriesId != null) api.posterUrl(item.seriesId!, maxWidth: 800),
-    api.posterUrl(item.id, maxWidth: 800),
+    if (item.seriesId != null)
+      api.posterUrl(
+        item.seriesId!,
+        maxWidth: 800,
+        tag: item.seriesPrimaryImageTag,
+      ),
+    api.posterUrl(item.id, maxWidth: 800, tag: item.primaryImageTag),
   ]);
 }
 
@@ -404,6 +425,46 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _sideItem(
+    IconData icon,
+    String label,
+    bool selected,
+    VoidCallback? onTap,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Material(
+        color: selected ? kSurfaceHi : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: kSurface,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: selected ? kAccent : kTextDim),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? Colors.white : kTextDim,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isPhone = (Platform.isAndroid || Platform.isIOS) &&
@@ -473,14 +534,17 @@ class _HomePageState extends State<HomePage> {
               return const _EmptyView(message: '服务器上没有可访问的媒体库');
             }
             final hero = data.resume.isNotEmpty ? data.resume.first : null;
-            return CustomScrollView(
+            final isDesktop = Platform.isWindows ||
+                Platform.isLinux ||
+                Platform.isMacOS;
+            final scroll = CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverAppBar(
                   expandedHeight: hero == null ? 120 : (MediaQuery.sizeOf(context).width > 900 ? 470 : 340),
                   pinned: true,
                   backgroundColor: kBg,
-                  title: const Row(
+                  title: isDesktop ? null : const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
@@ -495,7 +559,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ],
                   ),
-                  actions: [
+                  actions: isDesktop ? null : [
                     IconButton(
                       tooltip: '搜索',
                       icon: const Icon(Icons.search_rounded),
@@ -569,6 +633,101 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ),
                 const SliverToBoxAdapter(child: SizedBox(height: 32)),
+              ],
+            );
+            if (!isDesktop) return scroll;
+            // Desktop: Pelagica-style left sidebar navigation.
+            return Row(
+              children: [
+                Container(
+                  width: 224,
+                  color: const Color(0xFF0A0A0C),
+                  child: SafeArea(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(20, 22, 20, 18),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.play_circle_fill_rounded,
+                                color: kAccent,
+                                size: 28,
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Emby Player',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        _sideItem(Icons.home_rounded, '首页', true, null),
+                        _sideItem(
+                          Icons.search_rounded,
+                          '搜索',
+                          false,
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SearchPage(api: _api),
+                            ),
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+                          child: Text(
+                            '媒体库',
+                            style: TextStyle(
+                              color: kTextDim,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.5,
+                            ),
+                          ),
+                        ),
+                        for (final view in data.views)
+                          _sideItem(
+                            Icons.video_library_outlined,
+                            view.name,
+                            false,
+                            () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    LibraryPage(api: _api, view: view),
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        _sideItem(
+                          Icons.settings_outlined,
+                          '设置',
+                          false,
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SettingsPage(
+                                session: widget.session,
+                                onLogout: _logout,
+                              ),
+                            ),
+                          ),
+                        ),
+                        _sideItem(
+                          Icons.logout_rounded,
+                          '退出登录（${widget.session.username}）',
+                          false,
+                          _logout,
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                    ),
+                  ),
+                ),
+                const VerticalDivider(width: 1, color: Color(0xFF1C1C20)),
+                Expanded(child: scroll),
               ],
             );
           },
@@ -652,7 +811,7 @@ class _HeroCarouselState extends State<_HeroCarousel> {
                 Positioned(
                   left: 20,
                   right: 20,
-                  bottom: 34,
+                  bottom: 52,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

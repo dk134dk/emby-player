@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.dk.emby_player"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
