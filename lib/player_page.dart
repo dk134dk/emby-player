@@ -375,13 +375,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (size != null) {
         await platform.setProperty('sub-font-size', size.round().toString());
       }
-      if (opacity != null) {
-        final alpha = (opacity.clamp(0.1, 1.0) * 255).round();
-        await platform.setProperty(
-          'sub-color',
-          '#${alpha.toRadixString(16).padLeft(2, '0')}FFFFFF',
-        );
-      }
+      final color = await PortableStore.getString('sub_color') ?? 'FFFFFF';
+      final alpha = ((opacity ?? 1.0).clamp(0.1, 1.0) * 255).round();
+      await platform.setProperty(
+        'sub-color',
+        '#${alpha.toRadixString(16).padLeft(2, '0')}$color',
+      );
+      final bgColor =
+          await PortableStore.getString('sub_bg_color') ?? '000000';
+      final bgOpacity =
+          await PortableStore.getDouble('sub_bg_opacity') ?? 0;
+      final bgAlpha = (bgOpacity.clamp(0, 1.0) * 255).round();
+      await platform.setProperty(
+        'sub-back-color',
+        '#${bgAlpha.toRadixString(16).padLeft(2, '0')}$bgColor',
+      );
       if (border != null) {
         await platform.setProperty(
           'sub-border-size',

@@ -2491,6 +2491,9 @@ class _SettingsPageState extends State<SettingsPage> {
   String _singleTapAction = 'chrome';
   String _doubleTapCenter = 'playpause';
   String _decoderMode = 'hard';
+  String _subColor = 'FFFFFF';
+  String _subBgColor = '000000';
+  double _subBgOpacity = 0;
 
   @override
   void initState() {
@@ -2510,6 +2513,9 @@ class _SettingsPageState extends State<SettingsPage> {
       final singleTap = await PortableStore.getString('single_tap_action');
       final dtCenter = await PortableStore.getString('double_tap_center');
       final decoder = await PortableStore.getString('decoder_mode');
+      final subColor = await PortableStore.getString('sub_color');
+      final subBg = await PortableStore.getString('sub_bg_color');
+      final subBgOpacity = await PortableStore.getDouble('sub_bg_opacity');
       if (!mounted) return;
       setState(() {
         _defaultRate = rate ?? 1.0;
@@ -2526,11 +2532,44 @@ class _SettingsPageState extends State<SettingsPage> {
         _singleTapAction = singleTap ?? 'chrome';
         _doubleTapCenter = dtCenter ?? 'playpause';
         _decoderMode = decoder ?? 'hard';
+        _subColor = subColor ?? 'FFFFFF';
+        _subBgColor = subBg ?? '000000';
+        _subBgOpacity = subBgOpacity ?? 0;
       });
     }();
   }
 
 
+  Future<void> _browseFont() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['ttf', 'otf', 'ttc'],
+    );
+    final path = result?.files.single.path;
+    if (path == null) return;
+    var fontPath = path;
+    final dataDir = PortableStore.dataDir;
+    if (dataDir != null) {
+      final fontsDir = Directory(
+        '${dataDir.path}${Platform.pathSeparator}fonts',
+      );
+      if (!fontsDir.existsSync()) fontsDir.createSync(recursive: true);
+      final name = path.split(Platform.pathSeparator).last;
+      fontPath = '${fontsDir.path}${Platform.pathSeparator}$name';
+      await File(path).copy(fontPath);
+    }
+    final family = fontPath
+        .split(Platform.pathSeparator)
+        .last
+        .replaceFirst(RegExp(r'\.(ttf|otf|ttc)$'), '');
+    await PortableStore.setValue('sub_font_file', fontPath);
+    await PortableStore.setValue('sub_font', family);
+    if (mounted) setState(() => _subFont = family);
+  }
+
+  /// Inline segmented choice: options are always visible as chips,
+  /// one click to switch. No bottom sheets — desktop-style settings
+  /// interaction that also works fine on phones.
   Widget _choiceTile({
     required IconData icon,
     required String title,
@@ -2539,37 +2578,84 @@ class _SettingsPageState extends State<SettingsPage> {
     required String current,
     required Future<void> Function(String) onPick,
   }) {
+    final isDesktop = MediaQuery.sizeOf(context).width > 700;
+    if (!isDesktop) {
+      // Phone: tap row -> bottom sheet (mobile convention).
+      final currentLabel = options
+          .firstWhere((o) => o.$1 == current, orElse: () => options.first)
+          .$2;
+      return ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(currentLabel),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () async {
+          final picked = await showModalBottomSheet<String>(
+            context: context,
+            backgroundColor: kSurface,
+            builder: (sheetContext) => SafeArea(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  ListTile(title: Text(title)),
+                  for (final (value, label) in options)
+                    ListTile(
+                      leading: Icon(
+                        value == current
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        color: value == current ? kAccent : null,
+                      ),
+                      title: Text(label),
+                      onTap: () => Navigator.pop(sheetContext, value),
+                    ),
+                ],
+              ),
+            ),
+          );
+          if (picked != null) await onPick(picked);
+        },
+      );
+    }
+    // Desktop: inline chips, one click, no popups.
     return ListTile(
       leading: Icon(icon),
       title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () async {
-        final picked = await showModalBottomSheet<String>(
-          context: context,
-          backgroundColor: kSurface,
-          builder: (sheetContext) => SafeArea(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                ListTile(title: Text(title)),
-                for (final (value, label) in options)
-                  ListTile(
-                    leading: Icon(
-                      value == current
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_unchecked,
-                      color: value == current ? kAccent : null,
-                    ),
-                    title: Text(label),
-                    onTap: () => Navigator.pop(sheetContext, value),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 2),
+          Text(subtitle, style: const TextStyle(color: kTextDim)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (value, label) in options)
+                ChoiceChip(
+                  label: Text(label),
+                  selected: value == current,
+                  selectedColor: kAccent,
+                  backgroundColor: kSurface,
+                  side: BorderSide(
+                    color: value == current
+                        ? kAccent
+                        : Colors.white.withValues(alpha: 0.14),
                   ),
-              ],
-            ),
+                  labelStyle: TextStyle(
+                    color: value == current
+                        ? const Color(0xFF06231E)
+                        : Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  showCheckmark: false,
+                  onSelected: (_) => onPick(value),
+                ),
+            ],
           ),
-        );
-        if (picked != null) await onPick(picked);
-      },
+          const SizedBox(height: 4),
+        ],
+      ),
     );
   }
 
@@ -2587,6 +2673,60 @@ class _SettingsPageState extends State<SettingsPage> {
       value: value,
       activeThumbColor: kAccent,
       onChanged: (v) => onChanged(v),
+    );
+  }
+
+  Widget _colorRow({
+    required String title,
+    required String current,
+    required Future<void> Function(String) onPick,
+  }) {
+    const palette = <(String, String)>[
+      ('FFFFFF', '白'),
+      ('FFE600', '黄'),
+      ('7CFC00', '绿'),
+      ('00E5FF', '青'),
+      ('FF6EC7', '粉'),
+      ('FF8A00', '橙'),
+      ('000000', '黑'),
+      ('B0B0B0', '灰'),
+    ];
+    return ListTile(
+      title: Text(title),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Wrap(
+          spacing: 10,
+          children: [
+            for (final (hex, label) in palette)
+              GestureDetector(
+                onTap: () => onPick(hex),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: Color(int.parse('FF$hex', radix: 16)),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: current == hex ? kAccent : Colors.white24,
+                      width: current == hex ? 3 : 1,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: hex == 'FFFFFF' || hex == 'FFE600'
+                          ? Colors.black
+                          : Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2617,51 +2757,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _pickRate() async {
-    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0];
-    final picked = await showModalBottomSheet<double>(
-      context: context,
-      backgroundColor: kSurface,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: Text('默认倍速')),
-            for (final r in rates)
-              ListTile(
-                leading: Icon(
-                  r == _defaultRate
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  color: r == _defaultRate ? kAccent : null,
-                ),
-                title: Text('${r}x'),
-                onTap: () => Navigator.pop(sheetContext, r),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (picked == null) return;
-    await PortableStore.setValue('default_rate', picked);
-    if (mounted) setState(() => _defaultRate = picked);
-  }
-
-  Widget _section(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-      child: Text(
-        title,
-        style: const TextStyle(
-          color: kAccent,
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.5,
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -2672,9 +2767,12 @@ class _SettingsPageState extends State<SettingsPage> {
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      body: ListView(
-        children: [
-          _section('服务器'),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: ListView(
+            children: [
+              _section('服务器'),
           ListTile(
             leading: const Icon(Icons.dns_outlined),
             title: const Text('服务器地址'),
@@ -2686,12 +2784,26 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text(widget.session.username),
           ),
           _section('播放'),
-          ListTile(
-            leading: const Icon(Icons.speed_outlined),
-            title: const Text('默认倍速'),
-            subtitle: Text('${_defaultRate}x'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _pickRate,
+          _choiceTile(
+            icon: Icons.speed_outlined,
+            title: '默认倍速',
+            subtitle: '打开播放时自动应用',
+            options: const [
+              ('0.5', '0.5x'),
+              ('0.75', '0.75x'),
+              ('1.0', '1x'),
+              ('1.25', '1.25x'),
+              ('1.5', '1.5x'),
+              ('2.0', '2x'),
+              ('3.0', '3x'),
+              ('5.0', '5x'),
+            ],
+            current: '$_defaultRate',
+            onPick: (v) async {
+              final rate = double.parse(v);
+              await PortableStore.setValue('default_rate', rate);
+              if (mounted) setState(() => _defaultRate = rate);
+            },
           ),
           _sliderTile(
             title: '默认音量',
@@ -2834,29 +2946,66 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           _section('字幕样式'),
+          // Fixed-size preview (HGhubX style): the box never grows,
+          // preview font is capped so layout stays put.
           Container(
+            height: 96,
             margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            padding: const EdgeInsets.symmetric(vertical: 18),
             decoration: BoxDecoration(
-              color: Colors.black,
+              color: const Color(0xFF1A1A1E),
               borderRadius: BorderRadius.circular(14),
             ),
             alignment: Alignment.center,
-            child: Text(
-              '字幕预览 Subtitle Preview',
-              style: TextStyle(
-                fontFamily: _subFont == 'sans-serif' ? null : _subFont,
-                fontSize: _subFontSize.clamp(10, 60) * 0.55,
-                color: Colors.white.withValues(alpha: _subOpacity),
-                shadows: [
-                  Shadow(
-                    color: Colors.black,
-                    blurRadius: _subBorder * 2,
-                    offset: const Offset(1, 1),
-                  ),
-                ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              color: Color(
+                int.parse('FF$_subBgColor', radix: 16),
+              ).withValues(alpha: _subBgOpacity),
+              child: Text(
+                '字幕预览 Subtitle Preview',
+                maxLines: 1,
+                style: TextStyle(
+                  fontFamily: _subFont == 'sans-serif' ? null : _subFont,
+                  fontSize: _subFontSize.clamp(10, 26).toDouble(),
+                  color: Color(
+                    int.parse('FF$_subColor', radix: 16),
+                  ).withValues(alpha: _subOpacity),
+                  shadows: [
+                    Shadow(
+                      color: Colors.black,
+                      blurRadius: _subBorder * 2,
+                      offset: const Offset(1, 1),
+                    ),
+                  ],
+                ),
               ),
             ),
+          ),
+          _colorRow(
+            title: '字幕颜色',
+            current: _subColor,
+            onPick: (hex) async {
+              await PortableStore.setValue('sub_color', hex);
+              if (mounted) setState(() => _subColor = hex);
+            },
+          ),
+          _colorRow(
+            title: '背景色',
+            current: _subBgColor,
+            onPick: (hex) async {
+              await PortableStore.setValue('sub_bg_color', hex);
+              if (mounted) setState(() => _subBgColor = hex);
+            },
+          ),
+          _sliderTile(
+            title: '背景不透明度',
+            value: _subBgOpacity,
+            min: 0,
+            max: 1.0,
+            display: '${(_subBgOpacity * 100).round()}%',
+            onChanged: (v) => setState(() => _subBgOpacity = v),
+            onDone: () =>
+                PortableStore.setValue('sub_bg_opacity', _subBgOpacity),
           ),
           _sliderTile(
             title: '字号',
@@ -2887,82 +3036,33 @@ class _SettingsPageState extends State<SettingsPage> {
             onDone: () =>
                 PortableStore.setValue('sub_border_size', _subBorder),
           ),
-          ListTile(
-            leading: const Icon(Icons.font_download_outlined),
-            title: const Text('字幕字体'),
-            subtitle: Text(_subFont),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              const fonts = [
-                'sans-serif',
-                'Microsoft YaHei UI',
-                'KaiTi',
-                'STKaiti',
-                'SimSun',
-              ];
-              final picked = await showModalBottomSheet<String>(
-                context: context,
-                backgroundColor: kSurface,
-                builder: (sheetContext) => SafeArea(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      const ListTile(title: Text('字幕字体（系统已安装）')),
-                      ListTile(
-                        leading: const Icon(Icons.folder_open_outlined),
-                        title: const Text('浏览本地字体文件…'),
-                        subtitle: const Text('ttf / otf，复制到 data/fonts'),
-                        onTap: () => Navigator.pop(sheetContext, '__browse__'),
-                      ),
-                      for (final f in fonts)
-                        ListTile(
-                          leading: Icon(
-                            f == _subFont
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_unchecked,
-                            color: f == _subFont ? kAccent : null,
-                          ),
-                          title: Text(f),
-                          onTap: () => Navigator.pop(sheetContext, f),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-              if (picked == null) return;
-              if (picked == '__browse__') {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: ['ttf', 'otf', 'ttc'],
-                );
-                final path = result?.files.single.path;
-                if (path == null) return;
-                var fontPath = path;
-                final dataDir = PortableStore.dataDir;
-                if (dataDir != null) {
-                  final fontsDir = Directory(
-                    '${dataDir.path}${Platform.pathSeparator}fonts',
-                  );
-                  if (!fontsDir.existsSync()) {
-                    fontsDir.createSync(recursive: true);
-                  }
-                  final name = path.split(Platform.pathSeparator).last;
-                  fontPath =
-                      '${fontsDir.path}${Platform.pathSeparator}$name';
-                  await File(path).copy(fontPath);
-                }
-                final family = fontPath
-                    .split(Platform.pathSeparator)
-                    .last
-                    .replaceFirst(RegExp(r'\.(ttf|otf|ttc)$'), '');
-                await PortableStore.setValue('sub_font_file', fontPath);
-                await PortableStore.setValue('sub_font', family);
-                if (mounted) setState(() => _subFont = family);
-                return;
-              }
-              await PortableStore.setValue('sub_font', picked);
-              if (mounted) setState(() => _subFont = picked);
+          _choiceTile(
+            icon: Icons.font_download_outlined,
+            title: '字幕字体',
+            subtitle: '当前：$_subFont',
+            options: const [
+              ('sans-serif', '默认'),
+              ('Microsoft YaHei UI', '雅黑 UI'),
+              ('KaiTi', '楷体'),
+              ('STKaiti', '华文楷体'),
+              ('SimSun', '宋体'),
+            ],
+            current: _subFont,
+            onPick: (v) async {
+              await PortableStore.setValue('sub_font', v);
+              if (mounted) setState(() => _subFont = v);
             },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(72, 0, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _browseFont,
+                icon: const Icon(Icons.folder_open_outlined, size: 18),
+                label: const Text('浏览本地字体文件…'),
+              ),
+            ),
           ),
           _section('数据'),
           ListTile(
@@ -3007,8 +3107,10 @@ class _SettingsPageState extends State<SettingsPage> {
               label: const Text('退出登录'),
             ),
           ),
-          const SizedBox(height: 32),
-        ],
+              const SizedBox(height: 32),
+            ],
+          ),
+        ),
       ),
     );
   }
