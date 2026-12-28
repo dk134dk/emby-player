@@ -505,6 +505,10 @@ class EmbyApi {
       '$_base/Items/$itemId/Images/Primary'
       '?maxWidth=$maxWidth&quality=92${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';
 
+  String logoUrl(String itemId, {int maxWidth = 800}) =>
+      '$_base/Items/$itemId/Images/Logo'
+      '?maxWidth=$maxWidth&quality=92&api_key=${session.token}';
+
   String thumbUrl(String itemId, {int maxWidth = 640, String? tag}) =>
       '$_base/Items/$itemId/Images/Thumb'
       '?maxWidth=$maxWidth&quality=92${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';

@@ -426,46 +426,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _sideItem(
-    IconData icon,
-    String label,
-    bool selected,
-    VoidCallback? onTap,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: selected ? kSurfaceHi : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          hoverColor: kSurface,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: selected ? kAccent : kTextDim),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected ? Colors.white : kTextDim,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isPhone = (Platform.isAndroid || Platform.isIOS) &&
@@ -637,98 +597,118 @@ class _HomePageState extends State<HomePage> {
               ],
             );
             if (!isDesktop) return scroll;
-            // Desktop: Pelagica-style left sidebar navigation.
-            return Row(
-              children: [
-                Container(
-                  width: 224,
-                  color: const Color(0xFF0A0A0C),
-                  child: SafeArea(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+            // Desktop: Hills-style floating pill navigation over hero.
+            Widget pillItem(IconData icon, String label, bool selected,
+                VoidCallback? onTap) {
+              return Material(
+                color: selected ? Colors.white24 : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(999),
+                  hoverColor: Colors.white12,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(20, 22, 20, 18),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.play_circle_fill_rounded,
-                                color: kAccent,
-                                size: 28,
-                              ),
-                              SizedBox(width: 10),
-                              Text(
-                                'Emby Player',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        _sideItem(Icons.home_rounded, '首页', true, null),
-                        _sideItem(
-                          Icons.search_rounded,
-                          '搜索',
-                          false,
-                          () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => SearchPage(api: _api),
-                            ),
-                          ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
-                          child: Text(
-                            '媒体库',
-                            style: TextStyle(
-                              color: kTextDim,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.5,
-                            ),
-                          ),
-                        ),
-                        for (final view in data.views)
-                          _sideItem(
-                            Icons.video_library_outlined,
-                            view.name,
-                            false,
-                            () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    LibraryPage(api: _api, view: view),
-                              ),
-                            ),
-                          ),
-                        const Spacer(),
-                        _sideItem(
-                          Icons.settings_outlined,
-                          '设置',
-                          false,
-                          () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => SettingsPage(
-                                session: widget.session,
-                                onLogout: _logout,
-                              ),
-                            ),
-                          ),
-                        ),
-                        _sideItem(
-                          Icons.logout_rounded,
-                          '退出登录（${widget.session.username}）',
-                          false,
-                          _logout,
-                        ),
-                        const SizedBox(height: 16),
+                        Icon(icon, size: 17, color: Colors.white),
+                        const SizedBox(width: 7),
+                        Text(label,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
                 ),
-                const VerticalDivider(width: 1, color: Color(0xFF1C1C20)),
-                Expanded(child: scroll),
+              );
+            }
+
+            return Stack(
+              children: [
+                scroll,
+                Positioned(
+                  top: 16,
+                  left: 20,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.play_circle_fill_rounded,
+                            color: kAccent, size: 20),
+                        const SizedBox(width: 8),
+                        Text(widget.session.username,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 14,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          pillItem(Icons.home_rounded, '首页', true, null),
+                          for (final view in data.views.take(3))
+                            pillItem(
+                              Icons.video_library_outlined,
+                              view.name,
+                              false,
+                              () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      LibraryPage(api: _api, view: view),
+                                ),
+                              ),
+                            ),
+                          pillItem(
+                            Icons.search_rounded,
+                            '搜索',
+                            false,
+                            () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => SearchPage(api: _api),
+                              ),
+                            ),
+                          ),
+                          pillItem(
+                            Icons.settings_outlined,
+                            '设置',
+                            false,
+                            () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => SettingsPage(
+                                  session: widget.session,
+                                  onLogout: _logout,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             );
           },
@@ -826,13 +806,25 @@ class _HeroCarouselState extends State<_HeroCarousel> {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        hero.seriesName ?? hero.displayTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 38,
-                          fontWeight: FontWeight.w800,
+                      // Hills-style title logo art, text fallback.
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: 420,
+                          maxHeight: 110,
+                        ),
+                        child: Image.network(
+                          widget.api.logoUrl(hero.seriesId ?? hero.id),
+                          fit: BoxFit.contain,
+                          alignment: Alignment.centerLeft,
+                          errorBuilder: (_, _, _) => Text(
+                            hero.seriesName ?? hero.displayTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 38,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -844,7 +836,23 @@ class _HeroCarouselState extends State<_HeroCarousel> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: kTextDim),
                       ),
-                      const SizedBox(height: 12),
+                      if (hero.overview != null &&
+                          hero.overview!.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Text(
+                            hero.overview!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              height: 1.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
                       FilledButton.icon(
                         onPressed: () => widget.onPlay(hero),
                         style: FilledButton.styleFrom(
@@ -2647,7 +2655,8 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   double _defaultRate = 1.0;
-  double _subFontSize = 44;
+  double _subFontSize = 60;
+  double _subBottom = 48;
   double _subOpacity = 1.0;
   double _subBorder = 2;
   String _subFont = 'sans-serif';
@@ -2685,10 +2694,11 @@ class _SettingsPageState extends State<SettingsPage> {
       final subColor = await PortableStore.getString('sub_color');
       final subBg = await PortableStore.getString('sub_bg_color');
       final subBgOpacity = await PortableStore.getDouble('sub_bg_opacity');
+      final subBottom = await PortableStore.getDouble('sub_bottom');
       if (!mounted) return;
       setState(() {
         _defaultRate = rate ?? 1.0;
-        _subFontSize = size ?? 44;
+        _subFontSize = (size ?? 60).clamp(50, 100).toDouble();
         _subOpacity = opacity ?? 1.0;
         _subBorder = border ?? 2;
         _subFont = font ?? 'sans-serif';
@@ -2704,6 +2714,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _subColor = subColor ?? 'FFFFFF';
         _subBgColor = subBg ?? '000000';
         _subBgOpacity = subBgOpacity ?? 0;
+        _subBottom = subBottom ?? 48;
       });
       final fontFile = await PortableStore.getString('sub_font_file');
       if (fontFile != null && fontFile.isNotEmpty) {
@@ -3173,7 +3184,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 maxLines: 1,
                 style: TextStyle(
                   fontFamily: _subFont == 'sans-serif' ? null : _subFont,
-                  fontSize: _subFontSize.clamp(10, 26).toDouble(),
+                  fontSize: (_subFontSize * 0.45).clamp(16, 30).toDouble(),
                   color: Color(
                     int.parse('FF$_subColor', radix: 16),
                   ).withValues(alpha: _subOpacity),
@@ -3217,8 +3228,8 @@ class _SettingsPageState extends State<SettingsPage> {
           _sliderTile(
             title: '字号',
             value: _subFontSize,
-            min: 10,
-            max: 60,
+            min: 50,
+            max: 100,
             display: '${_subFontSize.round()}',
             onChanged: (v) => setState(() => _subFontSize = v),
             onDone: () =>
@@ -3242,6 +3253,15 @@ class _SettingsPageState extends State<SettingsPage> {
             onChanged: (v) => setState(() => _subBorder = v),
             onDone: () =>
                 PortableStore.setValue('sub_border_size', _subBorder),
+          ),
+          _sliderTile(
+            title: '底部距离',
+            value: _subBottom,
+            min: 0,
+            max: 200,
+            display: '${_subBottom.round()}',
+            onChanged: (v) => setState(() => _subBottom = v),
+            onDone: () => PortableStore.setValue('sub_bottom', _subBottom),
           ),
           _choiceTile(
             icon: Icons.font_download_outlined,

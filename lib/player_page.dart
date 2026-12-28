@@ -65,7 +65,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _showStats = false;
   // media_kit renders subtitles in Flutter (SubtitleView), NOT via
   // mpv's sub-* properties, so style must be passed to Video widget.
-  double _subFontSize = 44;
+  double _subFontSize = 60;
+  double _subBottom = 48;
+  double _subDelay = 0;
   double _subOpacity = 1.0;
   double _subBorder = 2;
   String _subColor = 'FFFFFF';
@@ -223,16 +225,130 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _showSubtitleSettings() async {
+    await _showMenuPanel(
+      (panelContext) => StatefulBuilder(
+        builder: (context, setPanelState) {
+          void update(void Function() fn) {
+            fn();
+            setPanelState(() {});
+            if (mounted) setState(() {});
+          }
+
+          Widget sliderRow(
+            String label,
+            double value,
+            double min,
+            double max,
+            String display,
+            ValueChanged<double> onChanged,
+            VoidCallback onDone,
+          ) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(label)),
+                      Text(display,
+                          style: const TextStyle(color: Colors.white60)),
+                    ],
+                  ),
+                  Slider(
+                    value: value.clamp(min, max),
+                    min: min,
+                    max: max,
+                    activeColor: Colors.white,
+                    onChanged: (v) => update(() => onChanged(v)),
+                    onChangeEnd: (_) => onDone(),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          return SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const ListTile(title: Text('字幕设置')),
+                sliderRow(
+                  '字幕大小',
+                  _subFontSize,
+                  50,
+                  100,
+                  '${_subFontSize.round()}',
+                  (v) => _subFontSize = v,
+                  () => PortableStore.setValue('sub_font_size', _subFontSize),
+                ),
+                sliderRow(
+                  '字幕位置（底部距离）',
+                  _subBottom,
+                  0,
+                  200,
+                  '${_subBottom.round()}',
+                  (v) => _subBottom = v,
+                  () => PortableStore.setValue('sub_bottom', _subBottom),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('字幕同步')),
+                      IconButton(
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: () => update(() {
+                          _subDelay -= 0.5;
+                          _applySubDelay();
+                        }),
+                      ),
+                      Text('${_subDelay.toStringAsFixed(1)}s'),
+                      IconButton(
+                        icon: const Icon(Icons.add_circle_outline),
+                        onPressed: () => update(() {
+                          _subDelay += 0.5;
+                          _applySubDelay();
+                        }),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    _pokeChrome();
+  }
+
+  void _applySubDelay() {
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      platform.setProperty('sub-delay', _subDelay.toStringAsFixed(1));
+    }
+  }
+
   Future<void> _showMoreMenu() async {
     _chromeTimer?.cancel();
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF151D27),
-      builder: (sheetContext) => SafeArea(
+    await _showMenuPanel(
+      (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
             const ListTile(title: Text('更多')),
+            ListTile(
+              leading: const Icon(Icons.subtitles_outlined),
+              title: const Text('字幕设置'),
+              subtitle: const Text('字号 / 位置 / 同步延迟，实时生效'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _showSubtitleSettings();
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: Text(_showStats ? '关闭播放诊断' : '播放诊断'),
@@ -327,6 +443,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final color = await PortableStore.getString('sub_color');
     final bgColor = await PortableStore.getString('sub_bg_color');
     final bgOpacity = await PortableStore.getDouble('sub_bg_opacity');
+    final bottom = await PortableStore.getDouble('sub_bottom');
     var font = await PortableStore.getString('sub_font');
     // Custom font file must be registered with Flutter's FontLoader;
     // mpv's sub-fonts-dir does nothing for Flutter-rendered subtitles.
@@ -350,6 +467,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (color != null) _subColor = color;
       if (bgColor != null) _subBgColor = bgColor;
       if (bgOpacity != null) _subBgOpacity = bgOpacity;
+      if (bottom != null) _subBottom = bottom;
       _subFont = font;
     });
   }
@@ -643,7 +761,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (defaultVolume != null) {
         await _player.setVolume(defaultVolume.clamp(0, 100));
       }
-      unawaited(_autoSelectTracks(source));
+      // Tracks populate asynchronously after open; wait for them
+      // or embedded subtitle auto-selection sees an empty list.
+      unawaited(() async {
+        try {
+          await _player.stream.tracks
+              .firstWhere((t) => t.subtitle.isNotEmpty)
+              .timeout(const Duration(seconds: 8));
+        } catch (_) {}
+        await _autoSelectTracks(source);
+      }());
       _started = true;
       await widget.api.reportStart(
         widget.item.id,
@@ -704,13 +831,51 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return parts.isEmpty ? '轨道 $id' : parts.join(' · ');
   }
 
+  /// Hills-style menu: right-side panel on desktop, bottom sheet
+  /// on phones.
+  Future<void> _showMenuPanel(Widget Function(BuildContext) builder) {
+    final isDesktop =
+        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    if (!isDesktop) {
+      return showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: const Color(0xFF14181F),
+        builder: builder,
+      );
+    }
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'menu',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogContext, _, _) => Align(
+        alignment: Alignment.centerRight,
+        child: Material(
+          color: const Color(0xFF14181F),
+          child: SizedBox(
+            width: 400,
+            height: double.infinity,
+            child: SafeArea(child: builder(dialogContext)),
+          ),
+        ),
+      ),
+      transitionBuilder: (_, animation, _, child) => SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(1, 0),
+          end: Offset.zero,
+        ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOut)),
+        child: child,
+      ),
+    );
+  }
+
   Future<void> _showSubtitleMenu() async {
     final source = _source;
     final tracks = _player.state.tracks.subtitle;
     final current = _player.state.track.subtitle;
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
+    await _showMenuPanel(
+      (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
@@ -771,9 +936,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _showAudioMenu() async {
     final tracks = _player.state.tracks.audio;
     final current = _player.state.track.audio;
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
+    await _showMenuPanel(
+      (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
@@ -801,9 +965,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> _showRateMenu() async {
     const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0];
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
+    await _showMenuPanel(
+      (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
@@ -869,7 +1032,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 controls: AdaptiveVideoControls,
                 subtitleViewConfiguration: SubtitleViewConfiguration(
                   style: TextStyle(
-                    fontSize: _subFontSize * 0.75,
+                    fontSize: _subFontSize * 0.6,
                     height: 1.25,
                     color: _hexColor(_subColor, _subOpacity),
                     backgroundColor: _subBgOpacity > 0
@@ -896,7 +1059,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           ],
                   ),
                   textAlign: TextAlign.center,
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+                  padding: EdgeInsets.fromLTRB(24, 0, 24, _subBottom),
                 ),
               ),
             if (_source == null && _error == null)
@@ -953,6 +1116,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     },
                     onDoubleTapDown: (d) => _doubleTapPos = d.localPosition,
                     onDoubleTap: () {
+                      // Desktop convention: double-click toggles
+                      // fullscreen anywhere.
+                      if (Platform.isWindows ||
+                          Platform.isLinux ||
+                          Platform.isMacOS) {
+                        unawaited(_toggleFullscreen());
+                        return;
+                      }
                       final x = _doubleTapPos?.dx ?? width / 2;
                       if (_doubleTapSeek && x < width / 3) {
                         unawaited(_seekBy(-_seekStep));
