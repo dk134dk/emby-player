@@ -52,7 +52,7 @@ class _EmbyPlayerAppState extends State<EmbyPlayerApp> {
         brightness: Brightness.dark,
         // Clean UI sans like Hills instead of Flutter's default
         // fallback on Windows; YaHei UI first, then platform CJK fonts.
-        fontFamily: 'Segoe UI Variable Text',
+        fontFamily: 'NotoSansSC',
         fontFamilyFallback: const [
           'Microsoft YaHei',
           'PingFang SC',
