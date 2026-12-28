@@ -306,7 +306,7 @@ class EmbyApi {
   /// Recently added items, optionally scoped to one library.
   Future<List<MediaItem>> latestItems({String? parentId, int limit = 20}) async {
     final j = await _getJson('/Users/${session.userId}/Items/Latest', {
-      if (parentId != null) 'ParentId': parentId,
+      'ParentId': ?parentId,
       'IncludeItemTypes': 'Movie,Series,Video',
       'Fields': 'Overview,UserData,Genres',
       'Limit': '$limit',
