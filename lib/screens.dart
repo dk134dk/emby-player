@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'emby_api.dart';
 import 'models.dart';
 import 'player_page.dart';
+import 'portable_store.dart';
 
 // ------------------------------------------------------------------ theme
 //
@@ -294,9 +295,10 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomeData {
-  const _HomeData(this.views, this.resume);
+  const _HomeData(this.views, this.resume, this.nextUp);
   final List<LibraryView> views;
   final List<MediaItem> resume;
+  final List<MediaItem> nextUp;
 }
 
 class _HomePageState extends State<HomePage> {
@@ -306,11 +308,13 @@ class _HomePageState extends State<HomePage> {
   Future<_HomeData> _load() async {
     final results = await Future.wait([
       _api.views(),
-      _api.resumeItems().catchError((_) => <MediaItem>[]),
+      _api.resumeItems(limit: 30).catchError((_) => <MediaItem>[]),
+      _api.nextUpItems().catchError((_) => <MediaItem>[]),
     ]);
     return _HomeData(
       results[0] as List<LibraryView>,
       results[1] as List<MediaItem>,
+      results[2] as List<MediaItem>,
     );
   }
 
@@ -398,6 +402,18 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                     IconButton(
+                      tooltip: '设置',
+                      icon: const Icon(Icons.settings_outlined),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SettingsPage(
+                            session: widget.session,
+                            onLogout: _logout,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
                       tooltip: '退出登录（${widget.session.username}）',
                       icon: const Icon(Icons.logout_rounded),
                       onPressed: _logout,
@@ -406,88 +422,31 @@ class _HomePageState extends State<HomePage> {
                   flexibleSpace: hero == null
                       ? null
                       : FlexibleSpaceBar(
-                          background: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              _backdropImage(_api, hero),
-                              const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Colors.black54,
-                                      Colors.transparent,
-                                      kBg,
-                                    ],
-                                    stops: [0, 0.45, 1],
-                                  ),
-                                ),
-                              ),
-                              Positioned(
-                                left: 20,
-                                right: 20,
-                                bottom: 18,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      '继续观看',
-                                      style: TextStyle(
-                                        color: kAccent,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 2,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      hero.seriesName ?? hero.displayTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 30,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _metaLine(hero),
-                                      style: const TextStyle(color: kTextDim),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    FilledButton.icon(
-                                      onPressed: () => _play(hero),
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: kAccent,
-                                        foregroundColor: const Color(
-                                          0xFF06231E,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(Icons.play_arrow_rounded),
-                                      label: Text(
-                                        '继续播放 ${formatDuration(hero.resumePosition)}',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                          background: _HeroCarousel(
+                            api: _api,
+                            items: data.resume.take(5).toList(),
+                            onPlay: _play,
                           ),
                         ),
                 ),
-                if (data.resume.length > 1)
+                if (data.resume.isNotEmpty)
                   SliverToBoxAdapter(
                     child: _Section(
                       title: '继续观看',
                       child: _ContinueRow(
                         api: _api,
-                        items: data.resume.skip(1).toList(),
+                        items: data.resume,
+                        onTap: _play,
+                      ),
+                    ),
+                  ),
+                if (data.nextUp.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _Section(
+                      title: '接下来看',
+                      child: _ContinueRow(
+                        api: _api,
+                        items: data.nextUp,
                         onTap: _play,
                       ),
                     ),
@@ -511,6 +470,158 @@ class _HomePageState extends State<HomePage> {
           },
         ),
       ),
+    );
+  }
+}
+
+
+/// Rotating featured hero (Moonfin media-bar style): auto-advances
+/// through continue-watching items with backdrop art and dots.
+class _HeroCarousel extends StatefulWidget {
+  const _HeroCarousel({
+    required this.api,
+    required this.items,
+    required this.onPlay,
+  });
+
+  final EmbyApi api;
+  final List<MediaItem> items;
+  final void Function(MediaItem item) onPlay;
+
+  @override
+  State<_HeroCarousel> createState() => _HeroCarouselState();
+}
+
+class _HeroCarouselState extends State<_HeroCarousel> {
+  final _page = PageController();
+  Timer? _timer;
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.items.length > 1) {
+      _timer = Timer.periodic(const Duration(seconds: 6), (_) {
+        if (!mounted || !_page.hasClients) return;
+        final next = (_index + 1) % widget.items.length;
+        _page.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 600),
+          curve: Curves.easeInOut,
+        );
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _page.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView.builder(
+          controller: _page,
+          itemCount: widget.items.length,
+          onPageChanged: (i) => setState(() => _index = i),
+          itemBuilder: (context, i) {
+            final hero = widget.items[i];
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                _backdropImage(widget.api, hero),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.black54, Colors.transparent, kBg],
+                      stops: [0, 0.45, 1],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: 34,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '继续观看',
+                        style: TextStyle(
+                          color: kAccent,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 2,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        hero.seriesName ?? hero.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        hero.isEpisode
+                            ? '${hero.displayTitle}  ·  ${_metaLine(hero)}'
+                            : _metaLine(hero),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kTextDim),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: () => widget.onPlay(hero),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kAccent,
+                          foregroundColor: const Color(0xFF06231E),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: Text(
+                          '继续播放 ${formatDuration(hero.resumePosition)}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        if (widget.items.length > 1)
+          Positioned(
+            right: 20,
+            bottom: 16,
+            child: Row(
+              children: [
+                for (var i = 0; i < widget.items.length; i++)
+                  Container(
+                    width: i == _index ? 18 : 7,
+                    height: 7,
+                    margin: const EdgeInsets.only(left: 5),
+                    decoration: BoxDecoration(
+                      color: i == _index ? kAccent : Colors.white38,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1265,11 +1376,19 @@ class _FolderTab extends StatefulWidget {
 }
 
 class _FolderTabState extends State<_FolderTab> {
-  late Future<List<MediaItem>> _future =
-      widget.api.folderChildren(widget.parentId);
+  String _sortBy = 'SortName';
+  String _sortLabel = '文件名';
+  bool _descending = false;
+  late Future<List<MediaItem>> _future = _load();
+
+  Future<List<MediaItem>> _load() => widget.api.folderChildren(
+    widget.parentId,
+    sortBy: _sortBy,
+    descending: _descending,
+  );
 
   Future<void> _refresh() async {
-    setState(() => _future = widget.api.folderChildren(widget.parentId));
+    setState(() => _future = _load());
     await _future;
   }
 
@@ -1331,28 +1450,70 @@ class _FolderTabState extends State<_FolderTab> {
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
                 child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: kSurface,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.08),
+                    PopupMenuButton<(String, String)>(
+                      tooltip: '排序方式',
+                      color: kSurfaceHi,
+                      onSelected: (choice) {
+                        setState(() {
+                          _sortBy = choice.$1;
+                          _sortLabel = choice.$2;
+                          _future = _load();
+                        });
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: ('SortName', '文件名'),
+                          child: Text('文件名'),
+                        ),
+                        PopupMenuItem(
+                          value: ('DateCreated', '加入日期'),
+                          child: Text('加入日期'),
+                        ),
+                        PopupMenuItem(
+                          value: ('CommunityRating', '评分'),
+                          child: Text('评分'),
+                        ),
+                        PopupMenuItem(
+                          value: ('ProductionYear', '年份'),
+                          child: Text('年份'),
+                        ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: kSurface,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.sort_rounded, size: 18),
+                            const SizedBox(width: 6),
+                            Text(_sortLabel),
+                          ],
                         ),
                       ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.sort_rounded, size: 18),
-                          SizedBox(width: 6),
-                          Text('文件名'),
-                          SizedBox(width: 4),
-                          Icon(Icons.arrow_upward_rounded, size: 16),
-                        ],
+                    ),
+                    IconButton(
+                      tooltip: _descending ? '降序' : '升序',
+                      icon: Icon(
+                        _descending
+                            ? Icons.arrow_downward_rounded
+                            : Icons.arrow_upward_rounded,
+                        size: 20,
                       ),
+                      onPressed: () {
+                        setState(() {
+                          _descending = !_descending;
+                          _future = _load();
+                        });
+                      },
                     ),
                     const Spacer(),
                     Text(
@@ -1393,7 +1554,7 @@ class _FolderTabState extends State<_FolderTab> {
   }
 }
 
-class _FolderCard extends StatelessWidget {
+class _FolderCard extends StatefulWidget {
   const _FolderCard({
     required this.api,
     required this.item,
@@ -1405,9 +1566,67 @@ class _FolderCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_FolderCard> createState() => _FolderCardState();
+}
+
+class _FolderCardState extends State<_FolderCard> {
+  // Collage covers are fetched per folder; cache across rebuilds.
+  static final Map<String, Future<List<MediaItem>>> _coverCache = {};
+
+  late final Future<List<MediaItem>> _cover = _coverCache.putIfAbsent(
+    widget.item.id,
+    () => widget.api.folderCoverItems(widget.item.id),
+  );
+
+  Widget _fallback() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [kSurfaceHi, kSurface],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: const Icon(Icons.folder_rounded, size: 64, color: kAccent),
+    );
+  }
+
+  Widget _coverImage(List<MediaItem> items) {
+    if (items.isEmpty) return _fallback();
+    if (items.length == 1) {
+      return _networkImage(widget.api.posterUrl(items.first.id));
+    }
+    final cells = items.take(4).toList();
+    return Column(
+      children: [
+        for (var row = 0; row < 2; row++)
+          Expanded(
+            child: Row(
+              children: [
+                for (var col = 0; col < 2; col++)
+                  Expanded(
+                    child: row * 2 + col < cells.length
+                        ? _networkImage(
+                            widget.api.posterUrl(
+                              cells[row * 2 + col].id,
+                              maxWidth: 300,
+                            ),
+                          )
+                        : Container(color: kSurface),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     return InkWell(
-      onTap: onTap,
+      onTap: widget.onTap,
       borderRadius: BorderRadius.circular(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1420,30 +1639,15 @@ class _FolderCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    // Folder cover: Emby serves a Primary image for
-                    // folders/collections when one exists (poster or
-                    // generated collage); fall back to a folder glyph.
-                    Image.network(
-                      api.posterUrl(item.id),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [kSurfaceHi, kSurface],
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.folder_rounded,
-                          size: 64,
-                          color: kAccent,
-                        ),
-                      ),
-                      loadingBuilder: (_, child, progress) => progress == null
-                          ? child
-                          : Container(color: kSurface),
+                    FutureBuilder<List<MediaItem>>(
+                      future: _cover,
+                      builder: (context, snap) {
+                        if (snap.connectionState ==
+                            ConnectionState.waiting) {
+                          return Container(color: kSurface);
+                        }
+                        return _coverImage(snap.data ?? const []);
+                      },
                     ),
                     Positioned(
                       right: 8,
@@ -1531,6 +1735,29 @@ class _PosterCard extends StatelessWidget {
                               color: Color(0xFFFFC94D),
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (item.unplayedCount != null && item.unplayedCount! > 0)
+                      Positioned(
+                        right: 8,
+                        top: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: kAccent,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '${item.unplayedCount}',
+                            style: const TextStyle(
+                              color: Color(0xFF06231E),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
@@ -1663,6 +1890,37 @@ class _SearchPageState extends State<SearchPage> {
 }
 
 // ----------------------------------------------------------------- detail
+
+class _ToggleChip extends StatelessWidget {
+  const _ToggleChip({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: active ? kAccent : Colors.white,
+        side: BorderSide(color: active ? kAccent : Colors.white24),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      icon: Icon(icon, size: 19),
+      label: Text(label),
+    );
+  }
+}
 
 class DetailPage extends StatefulWidget {
   const DetailPage({super.key, required this.api, required this.item});
@@ -1799,9 +2057,14 @@ class _DetailPageState extends State<DetailPage> {
                                 ],
                               ),
                             ],
-                            if (!item.isSeries) ...[
-                              const SizedBox(height: 16),
-                              FilledButton.icon(
+                            const SizedBox(height: 16),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (!item.isSeries)
+                                  FilledButton.icon(
                                 onPressed: () => _play(item),
                                 style: FilledButton.styleFrom(
                                   backgroundColor: kAccent,
@@ -1819,13 +2082,52 @@ class _DetailPageState extends State<DetailPage> {
                                   ),
                                 ),
                                 icon: const Icon(Icons.play_arrow_rounded),
-                                label: Text(
-                                  item.hasResume
-                                      ? '继续播放 ${formatDuration(item.resumePosition)}'
-                                      : '播放',
+                                  label: Text(
+                                    item.hasResume
+                                        ? '继续播放 ${formatDuration(item.resumePosition)}'
+                                        : '播放',
+                                  ),
                                 ),
-                              ),
-                            ],
+                                _ToggleChip(
+                                  icon: item.isFavorite
+                                      ? Icons.favorite_rounded
+                                      : Icons.favorite_border_rounded,
+                                  label: '收藏',
+                                  active: item.isFavorite,
+                                  onTap: () async {
+                                    await widget.api.setFavorite(
+                                      item.id,
+                                      !item.isFavorite,
+                                    );
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _detailFuture = widget.api.itemDetail(
+                                        widget.item.id,
+                                      );
+                                    });
+                                  },
+                                ),
+                                _ToggleChip(
+                                  icon: item.isPlayed
+                                      ? Icons.check_circle_rounded
+                                      : Icons.check_circle_outline_rounded,
+                                  label: '已看',
+                                  active: item.isPlayed,
+                                  onTap: () async {
+                                    await widget.api.setPlayed(
+                                      item.id,
+                                      !item.isPlayed,
+                                    );
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _detailFuture = widget.api.itemDetail(
+                                        widget.item.id,
+                                      );
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),
@@ -2032,6 +2334,309 @@ class _DetailPageState extends State<DetailPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+
+// ---------------------------------------------------------------- settings
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({
+    super.key,
+    required this.session,
+    required this.onLogout,
+  });
+
+  final EmbySession session;
+  final VoidCallback onLogout;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  double _defaultRate = 1.0;
+
+  @override
+  void initState() {
+    super.initState();
+    PortableStore.getDouble('default_rate').then((rate) {
+      if (!mounted) return;
+      setState(() => _defaultRate = rate ?? 1.0);
+    });
+  }
+
+  Future<void> _pickRate() async {
+    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0];
+    final picked = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: kSurface,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('默认倍速')),
+            for (final r in rates)
+              ListTile(
+                leading: Icon(
+                  r == _defaultRate
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  color: r == _defaultRate ? kAccent : null,
+                ),
+                title: Text('${r}x'),
+                onTap: () => Navigator.pop(sheetContext, r),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    await PortableStore.setValue('default_rate', picked);
+    if (mounted) setState(() => _defaultRate = picked);
+  }
+
+  Widget _section(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+      child: Text(
+        title,
+        style: const TextStyle(
+          color: kAccent,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.5,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: kBg,
+        title: const Text(
+          '设置',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: ListView(
+        children: [
+          _section('服务器'),
+          ListTile(
+            leading: const Icon(Icons.dns_outlined),
+            title: const Text('服务器地址'),
+            subtitle: Text(widget.session.baseUrl),
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: const Text('当前账号'),
+            subtitle: Text(widget.session.username),
+          ),
+          _section('播放'),
+          ListTile(
+            leading: const Icon(Icons.speed_outlined),
+            title: const Text('默认倍速'),
+            subtitle: Text('${_defaultRate}x'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _pickRate,
+          ),
+          _section('数据'),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: const Text('数据目录（便携版）'),
+            subtitle: Text(PortableStore.dataDirDescription),
+          ),
+          ListTile(
+            leading: const Icon(Icons.tune_outlined),
+            title: const Text('mpv 配置'),
+            subtitle: const Text('mpv.conf，播放时应用'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MpvConfigPage(),
+              ),
+            ),
+          ),
+          _section('关于'),
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('Emby Player'),
+            subtitle: Text('Flutter + media_kit / libmpv 直连播放'),
+          ),
+          const SizedBox(height: 24),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(context).pop();
+                widget.onLogout();
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.redAccent,
+                side: const BorderSide(color: Colors.redAccent),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.logout_rounded),
+              label: const Text('退出登录'),
+            ),
+          ),
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+}
+
+
+// ------------------------------------------------------------- mpv config
+
+/// Default mpv.conf template, based on the owner's own mpv config
+/// (subset that applies to embedded libmpv playback).
+const _defaultMpvConf = '''# mpv 配置，# 为注释。保存后下次播放生效。
+# 窗口/OSD/OSC 类选项在内嵌播放器里不生效，会被忽略。
+
+## 解码/渲染（Intel 核显 10 代及以上优化）##
+# QuickSync 硬解 + D3D11 零拷贝，帧不回读内存，GPU 占用最低
+hwdec=d3d11va
+d3d11va-zero-copy=yes
+gpu-api=d3d11
+# 核显缩放用 bilinear 就够，lanczos/ewa 在 4K 下会吃满核显
+scale=bilinear
+cscale=bilinear
+dscale=bilinear
+# 关掉昂贵的后处理，核显带不动还掉帧
+deband=no
+interpolation=no
+video-sync=audio
+
+## 缓存 ##
+cache=yes
+demuxer-max-bytes=64MiB
+demuxer-max-back-bytes=32MiB
+demuxer-readahead-secs=20
+hr-seek=yes
+
+## 音频/字幕 ##
+audio-pitch-correction=yes
+alang=zh,chi,chs,sc,zh-hans,en,eng
+slang=zh,chi,chs,sc,zh-hans,en,eng
+sub-auto=fuzzy
+sub-font-size=44
+sub-border-size=2
+sub-ass-force-margins=yes
+
+## 其它 ##
+volume=60
+volume-max=100
+''';
+
+class MpvConfigPage extends StatefulWidget {
+  const MpvConfigPage({super.key});
+
+  @override
+  State<MpvConfigPage> createState() => _MpvConfigPageState();
+}
+
+class _MpvConfigPageState extends State<MpvConfigPage> {
+  final _controller = TextEditingController();
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    PortableStore.readMpvConf().then((content) {
+      if (!mounted) return;
+      setState(() {
+        _controller.text = content ?? _defaultMpvConf;
+        _loading = false;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    await PortableStore.writeMpvConf(_controller.text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已保存，下次播放生效')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: kBg,
+        title: const Text(
+          'mpv 配置',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => setState(() => _controller.text = _defaultMpvConf),
+            child: const Text('恢复默认'),
+          ),
+          FilledButton(
+            onPressed: _loading ? null : _save,
+            style: FilledButton.styleFrom(
+              backgroundColor: kAccent,
+              foregroundColor: const Color(0xFF06231E),
+            ),
+            child: const Text('保存'),
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: kAccent))
+          : Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '文件位置：${PortableStore.dataDirDescription}'
+                    '${PortableStore.isDesktop ? '/mpv.conf' : ''}，'
+                    '也可以直接用记事本编辑。',
+                    style: const TextStyle(color: kTextDim, fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      maxLines: null,
+                      expands: true,
+                      textAlignVertical: TextAlignVertical.top,
+                      style: const TextStyle(
+                        fontFamily: 'Consolas',
+                        fontFamilyFallback: ['monospace'],
+                        fontSize: 13.5,
+                        height: 1.5,
+                      ),
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: kSurface,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }

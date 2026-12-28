@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'emby_api.dart';
 import 'models.dart';
+import 'portable_store.dart';
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.api, required this.item});
@@ -152,15 +153,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _applyMpvTuning() async {
     final platform = _player.platform;
     if (platform is! NativePlayer) return;
+    // Tuned for Intel iGPUs (10th gen+): zero-copy QuickSync decode,
+    // cheap bilinear scaling, no expensive post-processing.
     const props = {
+      'd3d11va-zero-copy': 'yes',
       'scale': 'bilinear',
       'cscale': 'bilinear',
       'dscale': 'bilinear',
       'deband': 'no',
       'interpolation': 'no',
+      'video-sync': 'audio',
       'cache': 'yes',
       'demuxer-max-bytes': '64MiB',
       'demuxer-max-back-bytes': '32MiB',
+      'demuxer-readahead-secs': '20',
+      'hr-seek': 'yes',
       'network-timeout': '30',
     };
     for (final e in props.entries) {
@@ -170,6 +177,34 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         // Tuning is best-effort; an unsupported property must not
         // block playback.
       }
+    }
+    // User mpv.conf (Settings → mpv 配置) applied last so it wins.
+    // Window/OSC/OSD options don't apply to embedded libmpv and are
+    // ignored by mpv or fail silently here.
+    try {
+      final conf = await PortableStore.readMpvConf();
+      if (conf != null) {
+        for (final rawLine in conf.split('\n')) {
+          final line = rawLine.trim();
+          if (line.isEmpty || line.startsWith('#')) continue;
+          final eq = line.indexOf('=');
+          if (eq <= 0) continue;
+          final key = line.substring(0, eq).trim();
+          var value = line.substring(eq + 1).trim();
+          if (value.length >= 2 &&
+              value.startsWith('"') &&
+              value.endsWith('"')) {
+            value = value.substring(1, value.length - 1);
+          }
+          try {
+            await platform.setProperty(key, value);
+          } catch (_) {
+            // Unsupported in embedded mode; skip.
+          }
+        }
+      }
+    } catch (_) {
+      // A broken mpv.conf must not block playback.
     }
   }
 
@@ -217,6 +252,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await _applyMpvTuning();
       final start = widget.item.hasResume ? widget.item.resumePosition : null;
       await _player.open(Media(source.streamUrl, start: start), play: true);
+      final defaultRate = await PortableStore.getDouble('default_rate') ?? 1.0;
+      if (defaultRate != 1.0) await _player.setRate(defaultRate);
       _started = true;
       await widget.api.reportStart(
         widget.item.id,

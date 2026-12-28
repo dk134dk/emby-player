@@ -86,6 +86,9 @@ class MediaItem {
     this.hasBackdrop = false,
     this.seriesId,
     this.childCount,
+    this.isFavorite = false,
+    this.isPlayed = false,
+    this.unplayedCount,
   });
 
   final String id;
@@ -110,6 +113,9 @@ class MediaItem {
   final bool hasBackdrop;
   final String? seriesId;
   final int? childCount;
+  final bool isFavorite;
+  final bool isPlayed;
+  final int? unplayedCount;
 
   bool get isFolder => type == 'Folder' || type == 'CollectionFolder';
 
@@ -163,6 +169,9 @@ class MediaItem {
           (j['ParentBackdropImageTags'] as List? ?? const []).isNotEmpty,
       seriesId: j['SeriesId']?.toString(),
       childCount: (j['ChildCount'] as num?)?.toInt(),
+      isFavorite: userData?['IsFavorite'] == true,
+      isPlayed: userData?['Played'] == true,
+      unplayedCount: (userData?['UnplayedItemCount'] as num?)?.toInt(),
     );
   }
 }

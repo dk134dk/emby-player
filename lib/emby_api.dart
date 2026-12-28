@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
+import 'portable_store.dart';
 
 class EmbyException implements Exception {
   EmbyException(this.message, {this.statusCode});
@@ -46,47 +46,40 @@ String generateDeviceId() {
       '${(8 + rnd.nextInt(4)).toRadixString(16)}${hex(3)}-${hex(12)}';
 }
 
-/// Persists the login session.
-///
-/// MVP trade-off: the token is kept in SharedPreferences (plain local
-/// storage) to keep the validation build dependency-light. Before any
-/// public release this should move to flutter_secure_storage.
+/// Persists the login session in the portable data directory
+/// (see PortableStore). Token is plain local storage for now.
 class SessionStore {
   static const _keys = ['baseUrl', 'username', 'userId', 'token', 'deviceId'];
 
   Future<EmbySession?> load() async {
-    final prefs = await SharedPreferences.getInstance();
     return EmbySession.fromMap({
-      for (final k in _keys) k: prefs.getString('session.$k'),
+      for (final k in _keys) k: await PortableStore.getString('session.$k'),
     });
   }
 
   Future<String> loadOrCreateDeviceId() async {
-    final prefs = await SharedPreferences.getInstance();
-    var id = prefs.getString('session.deviceId');
+    var id = await PortableStore.getString('session.deviceId');
     if (id == null || id.isEmpty) {
       id = generateDeviceId();
-      await prefs.setString('session.deviceId', id);
+      await PortableStore.setValue('session.deviceId', id);
     }
     return id;
   }
 
   Future<void> save(EmbySession session) async {
-    final prefs = await SharedPreferences.getInstance();
     for (final e in session.toMap().entries) {
-      await prefs.setString('session.${e.key}', e.value);
+      await PortableStore.setValue('session.${e.key}', e.value);
     }
   }
 
   Future<void> clear() async {
-    final prefs = await SharedPreferences.getInstance();
-    final deviceId = prefs.getString('session.deviceId');
-    for (final k in _keys) {
-      await prefs.remove('session.$k');
-    }
+    final deviceId = await PortableStore.getString('session.deviceId');
+    await PortableStore.removeKeys([
+      for (final k in _keys) 'session.$k',
+    ]);
     // Keep a stable DeviceId across logins so the server sees one device.
     if (deviceId != null) {
-      await prefs.setString('session.deviceId', deviceId);
+      await PortableStore.setValue('session.deviceId', deviceId);
     }
   }
 }
@@ -148,6 +141,22 @@ class EmbyApi {
     _ensureOk(res);
     if (res.body.isEmpty) return null;
     return jsonDecode(utf8.decode(res.bodyBytes));
+  }
+
+  Future<void> _send(String method, String path) async {
+    final http.Response res;
+    try {
+      final request = http.Request(method, _uri(path))
+        ..headers.addAll(_headers());
+      res = await http.Response.fromStream(
+        await _client.send(request).timeout(_timeout),
+      );
+    } on TimeoutException {
+      throw EmbyException('连接服务器超时，请检查地址和网络');
+    } catch (e) {
+      throw EmbyException('连接服务器失败：$e');
+    }
+    _ensureOk(res);
   }
 
   void _ensureOk(http.Response res) {
@@ -271,15 +280,34 @@ class EmbyApi {
 
   /// Direct children of a library/folder for folder browsing
   /// (non-recursive, folders first). Mirrors the 文件夹 tab in Hills.
-  Future<List<MediaItem>> folderChildren(String parentId) async {
+  Future<List<MediaItem>> folderChildren(
+    String parentId, {
+    String sortBy = 'SortName',
+    bool descending = false,
+    int limit = 500,
+  }) async {
     final j = await _getJson('/Users/${session.userId}/Items', {
       'ParentId': parentId,
       'Recursive': 'false',
       'IncludeItemTypes': 'Folder,Movie,Series,Video,BoxSet',
       'Fields': 'Overview,UserData,Genres,ChildCount',
-      'SortBy': 'IsFolder,SortName',
-      'SortOrder': 'Descending,Ascending',
-      'Limit': '500',
+      'SortBy': 'IsFolder,$sortBy',
+      'SortOrder': 'Descending,${descending ? 'Descending' : 'Ascending'}',
+      'Limit': '$limit',
+    });
+    return _parseItems(j);
+  }
+
+  /// Most recently added descendant, used as the folder cover
+  /// (the server has no Primary image for plain folders).
+  Future<List<MediaItem>> folderCoverItems(String parentId) async {
+    final j = await _getJson('/Users/${session.userId}/Items', {
+      'ParentId': parentId,
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Series,Video',
+      'SortBy': 'DateCreated',
+      'SortOrder': 'Descending',
+      'Limit': '1',
     });
     return _parseItems(j);
   }
@@ -307,6 +335,30 @@ class EmbyApi {
       'Limit': '$limit',
     });
     return _parseItems(j);
+  }
+
+  /// Next Up episodes across libraries (Moonfin-style home row).
+  Future<List<MediaItem>> nextUpItems({int limit = 20}) async {
+    final j = await _getJson('/Shows/NextUp', {
+      'UserId': session.userId,
+      'Fields': 'Overview,UserData,Genres',
+      'Limit': '$limit',
+    });
+    return _parseItems(j);
+  }
+
+  Future<void> setFavorite(String itemId, bool favorite) async {
+    await _send(
+      favorite ? 'POST' : 'DELETE',
+      '/Users/${session.userId}/FavoriteItems/$itemId',
+    );
+  }
+
+  Future<void> setPlayed(String itemId, bool played) async {
+    await _send(
+      played ? 'POST' : 'DELETE',
+      '/Users/${session.userId}/PlayedItems/$itemId',
+    );
   }
 
   Future<List<MediaItem>> favoriteItems(String parentId) async {
