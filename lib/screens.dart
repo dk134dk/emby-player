@@ -406,7 +406,8 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final isPhone = MediaQuery.sizeOf(context).width < 700;
+    final isPhone = (Platform.isAndroid || Platform.isIOS) &&
+        MediaQuery.sizeOf(context).width < 700;
     return Scaffold(
       // Findroid-style bottom navigation on phones; desktop keeps
       // the top bar actions.
@@ -2586,7 +2587,13 @@ class _SettingsPageState extends State<SettingsPage> {
     required String current,
     required Future<void> Function(String) onPick,
   }) {
-    final isDesktop = MediaQuery.sizeOf(context).width > 700;
+    // Platform decides, not window width: a Windows window at high
+    // DPI / not maximized can be <700 logical px and must still get
+    // desktop interaction. Wide Android tablets also get chips.
+    final isDesktop = Platform.isWindows ||
+        Platform.isLinux ||
+        Platform.isMacOS ||
+        MediaQuery.sizeOf(context).width > 900;
     if (!isDesktop) {
       // Phone: tap row -> bottom sheet (mobile convention).
       final currentLabel = options

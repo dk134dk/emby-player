@@ -501,20 +501,20 @@ class EmbyApi {
 
   /// Poster URL. `api_key` is used instead of a header so the image
   /// still loads if the server 302-redirects to another host.
-  String posterUrl(String itemId, {int maxWidth = 400, String? tag}) =>
+  String posterUrl(String itemId, {int maxWidth = 600, String? tag}) =>
       '$_base/Items/$itemId/Images/Primary'
-      '?maxWidth=$maxWidth${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';
+      '?maxWidth=$maxWidth&quality=92${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';
 
   String thumbUrl(String itemId, {int maxWidth = 640, String? tag}) =>
       '$_base/Items/$itemId/Images/Thumb'
-      '?maxWidth=$maxWidth${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';
+      '?maxWidth=$maxWidth&quality=92${tag == null ? '' : '&tag=$tag'}&api_key=${Uri.encodeQueryComponent(session.token)}';
 
   /// Wide backdrop image URL (hero / detail header / continue cards).
   /// Falls back server-side to a 404 when the item has no backdrop;
   /// callers pair this with an errorBuilder that shows the poster.
-  String backdropUrl(String itemId, {int maxWidth = 1280}) =>
+  String backdropUrl(String itemId, {int maxWidth = 1920}) =>
       '$_base/Items/$itemId/Images/Backdrop'
-      '?maxWidth=$maxWidth&api_key=${Uri.encodeQueryComponent(session.token)}';
+      '?maxWidth=$maxWidth&quality=92&api_key=${Uri.encodeQueryComponent(session.token)}';
 
   // -------------------------------------------------------------- playback
 
