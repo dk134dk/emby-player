@@ -81,6 +81,11 @@ class MediaItem {
     this.seriesName,
     this.indexNumber,
     this.parentIndexNumber,
+    this.genres = const [],
+    this.officialRating,
+    this.hasBackdrop = false,
+    this.seriesId,
+    this.childCount,
   });
 
   final String id;
@@ -97,6 +102,16 @@ class MediaItem {
   final String? seriesName;
   final int? indexNumber;
   final int? parentIndexNumber;
+  final List<String> genres;
+  final String? officialRating;
+
+  /// Whether the server has a Backdrop image for this item (from
+  /// BackdropImageTags / ParentBackdropImageTags in the payload).
+  final bool hasBackdrop;
+  final String? seriesId;
+  final int? childCount;
+
+  bool get isFolder => type == 'Folder' || type == 'CollectionFolder';
 
   bool get isSeries => type == 'Series';
   bool get isEpisode => type == 'Episode';
@@ -138,6 +153,16 @@ class MediaItem {
       seriesName: j['SeriesName']?.toString(),
       indexNumber: (j['IndexNumber'] as num?)?.toInt(),
       parentIndexNumber: (j['ParentIndexNumber'] as num?)?.toInt(),
+      genres: (j['Genres'] as List? ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false),
+      officialRating: j['OfficialRating']?.toString(),
+      hasBackdrop:
+          (j['BackdropImageTags'] as List? ?? const []).isNotEmpty ||
+          (j['ParentBackdropImageTags'] as List? ?? const []).isNotEmpty,
+      seriesId: j['SeriesId']?.toString(),
+      childCount: (j['ChildCount'] as num?)?.toInt(),
     );
   }
 }

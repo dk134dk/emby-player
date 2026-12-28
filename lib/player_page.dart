@@ -40,6 +40,98 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _showStats = false;
   Timer? _statsTimer;
   Map<String, String> _stats = const {};
+  // Immersive chrome: top bar auto-hides, mouse move / tap brings it
+  // back. Low-frequency actions live in the "more" sheet, mirroring
+  // the owner's HGhubX layout (subtitle/audio/speed stay visible).
+  bool _chromeVisible = true;
+  Timer? _chromeTimer;
+  BoxFit _fit = BoxFit.contain;
+  Timer? _sleepTimer;
+  int? _sleepMinutes;
+
+  void _pokeChrome() {
+    if (!_chromeVisible && mounted) setState(() => _chromeVisible = true);
+    _chromeTimer?.cancel();
+    _chromeTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _chromeVisible = false);
+    });
+  }
+
+  void _setSleep(int? minutes) {
+    _sleepTimer?.cancel();
+    setState(() => _sleepMinutes = minutes);
+    if (minutes != null) {
+      _sleepTimer = Timer(Duration(minutes: minutes), () {
+        _player.pause();
+      });
+    }
+  }
+
+  Future<void> _showMoreMenu() async {
+    _chromeTimer?.cancel();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF151D27),
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('更多')),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: Text(_showStats ? '关闭播放诊断' : '播放诊断'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _toggleStats();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.aspect_ratio_outlined),
+              title: const Text('画面尺寸'),
+              subtitle: Text(switch (_fit) {
+                BoxFit.contain => '适应',
+                BoxFit.cover => '裁切填满',
+                _ => '拉伸填满',
+              }),
+              onTap: () {
+                setState(() {
+                  _fit = switch (_fit) {
+                    BoxFit.contain => BoxFit.cover,
+                    BoxFit.cover => BoxFit.fill,
+                    _ => BoxFit.contain,
+                  };
+                });
+                Navigator.pop(sheetContext);
+              },
+            ),
+            for (final m in [15, 30, 60])
+              ListTile(
+                leading: Icon(
+                  _sleepMinutes == m
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                title: Text('睡眠定时 $m 分钟'),
+                onTap: () {
+                  _setSleep(m);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+            if (_sleepMinutes != null)
+              ListTile(
+                leading: const Icon(Icons.timer_off_outlined),
+                title: const Text('取消睡眠定时'),
+                onTap: () {
+                  _setSleep(null);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+    _pokeChrome();
+  }
 
   @override
   void initState() {
@@ -50,6 +142,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _errorSub = _player.stream.error.listen((e) {
       if (mounted && e.isNotEmpty) setState(() => _error = '播放失败：$e');
     });
+    _pokeChrome();
     _init();
   }
 
@@ -163,6 +256,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _progressTimer?.cancel();
     _statsTimer?.cancel();
+    _chromeTimer?.cancel();
+    _sleepTimer?.cancel();
     _errorSub?.cancel();
     final source = _source;
     if (source != null && _started) {
@@ -278,7 +373,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _showRateMenu() async {
-    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+    const rates = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0];
     await showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
@@ -310,121 +405,151 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Column(
+      body: MouseRegion(
+        onHover: (_) => _pokeChrome(),
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back, color: Colors.white),
-                  tooltip: '返回',
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
-                Expanded(
-                  child: Text(
-                    widget.item.seriesName == null
-                        ? widget.item.displayTitle
-                        : '${widget.item.seriesName} · ${widget.item.displayTitle}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.subtitles_outlined,
-                    color: Colors.white,
-                  ),
-                  tooltip: '字幕',
-                  onPressed: _source == null ? null : _showSubtitleMenu,
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.audiotrack_outlined,
-                    color: Colors.white,
-                  ),
-                  tooltip: '音轨',
-                  onPressed: _source == null ? null : _showAudioMenu,
-                ),
-                IconButton(
-                  icon: const Icon(Icons.speed_outlined, color: Colors.white),
-                  tooltip: '倍速',
-                  onPressed: _source == null ? null : _showRateMenu,
-                ),
-                IconButton(
-                  icon: Icon(
-                    Icons.info_outline,
-                    color: _showStats ? Colors.tealAccent : Colors.white,
-                  ),
-                  tooltip: '播放诊断',
-                  onPressed: _toggleStats,
-                ),
-              ],
-            ),
-            Expanded(
-              child: _error != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.error_outline,
-                              color: Colors.white,
-                              size: 48,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _error!,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white),
-                            ),
-                          ],
-                        ),
+            if (_error != null)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: Colors.white,
+                        size: 48,
                       ),
-                    )
-                  : Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // AdaptiveVideoControls provides play/pause, seek
-                        // bar with time, volume and fullscreen on both
-                        // Android (touch) and Windows (desktop).
-                        Video(
-                          controller: _controller,
-                          controls: AdaptiveVideoControls,
-                        ),
-                        if (_source == null)
-                          const Center(
-                            child: CircularProgressIndicator(
+                      const SizedBox(height: 12),
+                      Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              Video(
+                controller: _controller,
+                fit: _fit,
+                controls: AdaptiveVideoControls,
+              ),
+            if (_source == null && _error == null)
+              const Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            if (_showStats)
+              Positioned(
+                left: 12,
+                top: 76,
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  color: Colors.black54,
+                  child: Text(
+                    '硬解: ${_stats['hwdec-current'] ?? '-'}\n'
+                    '编码: ${_stats['video-codec'] ?? '-'} '
+                    '${_stats['width'] ?? '-'}x${_stats['height'] ?? '-'} '
+                    '@${_stats['container-fps'] ?? '-'}fps\n'
+                    '掉帧: 渲染 ${_stats['frame-drop-count'] ?? '-'} / '
+                    '解码 ${_stats['decoder-frame-drop-count'] ?? '-'}\n'
+                    '缓存: ${_stats['demuxer-cache-duration'] ?? '-'}s',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+            // Immersive top chrome: gradient scrim, auto-hides.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: AnimatedOpacity(
+                opacity: _chromeVisible ? 1 : 0,
+                duration: const Duration(milliseconds: 250),
+                child: IgnorePointer(
+                  ignoring: !_chromeVisible,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.black87, Colors.transparent],
+                      ),
+                    ),
+                    child: SafeArea(
+                      bottom: false,
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(
+                              Icons.arrow_back_rounded,
                               color: Colors.white,
                             ),
+                            tooltip: '返回',
+                            onPressed: () =>
+                                Navigator.of(context).maybePop(),
                           ),
-                        if (_showStats)
-                          Positioned(
-                            left: 12,
-                            top: 12,
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              color: Colors.black54,
-                              child: Text(
-                                '硬解: ${_stats['hwdec-current'] ?? '-'}\n'
-                                '编码: ${_stats['video-codec'] ?? '-'} '
-                                '${_stats['width'] ?? '-'}x${_stats['height'] ?? '-'} '
-                                '@${_stats['container-fps'] ?? '-'}fps\n'
-                                '掉帧: 渲染 ${_stats['frame-drop-count'] ?? '-'} / '
-                                '解码 ${_stats['decoder-frame-drop-count'] ?? '-'}\n'
-                                '缓存: ${_stats['demuxer-cache-duration'] ?? '-'}s',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  height: 1.5,
-                                ),
+                          Expanded(
+                            child: Text(
+                              widget.item.seriesName == null
+                                  ? widget.item.displayTitle
+                                  : '${widget.item.seriesName} · ${widget.item.displayTitle}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                      ],
+                          IconButton(
+                            icon: const Icon(
+                              Icons.subtitles_outlined,
+                              color: Colors.white,
+                            ),
+                            tooltip: '字幕',
+                            onPressed: _source == null
+                                ? null
+                                : _showSubtitleMenu,
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.audiotrack_outlined,
+                              color: Colors.white,
+                            ),
+                            tooltip: '音轨',
+                            onPressed: _source == null ? null : _showAudioMenu,
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.speed_outlined,
+                              color: Colors.white,
+                            ),
+                            tooltip: '倍速',
+                            onPressed: _source == null ? null : _showRateMenu,
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.more_horiz_rounded,
+                              color: Colors.white,
+                            ),
+                            tooltip: '更多',
+                            onPressed: _showMoreMenu,
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),

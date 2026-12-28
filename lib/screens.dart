@@ -1,8 +1,89 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'emby_api.dart';
 import 'models.dart';
 import 'player_page.dart';
+
+// ------------------------------------------------------------------ theme
+//
+// Hills-style dark cinema look: near-black blue-tinted background,
+// teal accent, rounded poster cards with soft shadows, backdrop
+// imagery with gradient scrims instead of flat app bars.
+
+const kBg = Color(0xFF0A0E13);
+const kSurface = Color(0xFF151D27);
+const kSurfaceHi = Color(0xFF1D2836);
+const kAccent = Color(0xFF2DD4BF);
+const kTextDim = Color(0xFF93A4B8);
+
+BoxDecoration _cardDecoration() => BoxDecoration(
+  borderRadius: BorderRadius.circular(14),
+  boxShadow: [
+    BoxShadow(
+      color: Colors.black.withValues(alpha: 0.45),
+      blurRadius: 14,
+      offset: const Offset(0, 6),
+    ),
+  ],
+);
+
+Widget _networkImage(
+  String url, {
+  BoxFit fit = BoxFit.cover,
+  IconData fallbackIcon = Icons.movie_outlined,
+}) {
+  return Image.network(
+    url,
+    fit: fit,
+    errorBuilder: (_, _, _) => Container(
+      color: kSurfaceHi,
+      alignment: Alignment.center,
+      child: Icon(fallbackIcon, size: 40, color: kTextDim),
+    ),
+    loadingBuilder: (_, child, progress) => progress == null
+        ? child
+        : Container(color: kSurface),
+  );
+}
+
+/// Backdrop with poster fallback (many items have no backdrop art).
+Widget _backdropImage(EmbyApi api, MediaItem item, {int maxWidth = 1280}) {
+  return Image.network(
+    api.backdropUrl(item.id, maxWidth: maxWidth),
+    fit: BoxFit.cover,
+    errorBuilder: (_, _, _) =>
+        _networkImage(api.posterUrl(item.id, maxWidth: 800)),
+    loadingBuilder: (_, child, progress) => progress == null
+        ? child
+        : Container(color: kSurface),
+  );
+}
+
+Widget _progressBar(double? percent) {
+  if (percent == null) return const SizedBox.shrink();
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(3),
+    child: LinearProgressIndicator(
+      value: (percent / 100).clamp(0, 1),
+      minHeight: 4,
+      backgroundColor: Colors.white24,
+      color: kAccent,
+    ),
+  );
+}
+
+String _metaLine(MediaItem item) {
+  final parts = <String>[
+    if (item.productionYear != null) '${item.productionYear}',
+    if (item.communityRating != null)
+      '★ ${item.communityRating!.toStringAsFixed(1)}',
+    if (item.duration > Duration.zero) formatDuration(item.duration),
+    if (item.genres.isNotEmpty) item.genres.take(2).join(' / '),
+  ];
+  return parts.join('  ·  ');
+}
 
 // ------------------------------------------------------------------ login
 
@@ -57,94 +138,140 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  InputDecoration _field(String label, String? hint, IconData icon) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      prefixIcon: Icon(icon, color: kTextDim),
+      filled: true,
+      fillColor: kSurface,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: kAccent, width: 1.4),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Emby Player 验证版')),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Icon(Icons.movie_outlined, size: 56),
-                  const SizedBox(height: 12),
-                  Text(
-                    '登录 Emby 服务器',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 24),
-                  TextFormField(
-                    controller: _server,
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: '服务器地址',
-                      hintText: 'http://192.168.1.10:8096 或 https://域名/emby',
-                      prefixIcon: Icon(Icons.dns_outlined),
-                      border: OutlineInputBorder(),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF0D1B22), kBg, Color(0xFF101623)],
+          ),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Icon(
+                      Icons.play_circle_fill_rounded,
+                      size: 72,
+                      color: kAccent,
                     ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? '请输入服务器地址' : null,
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _username,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: '用户名',
-                      prefixIcon: Icon(Icons.person_outline),
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? '请输入用户名' : null,
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _password,
-                    obscureText: !_showPassword,
-                    decoration: InputDecoration(
-                      labelText: '密码',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      border: const OutlineInputBorder(),
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _showPassword
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                        ),
-                        onPressed: () =>
-                            setState(() => _showPassword = !_showPassword),
-                      ),
-                    ),
-                    onFieldSubmitted: (_) => _busy ? null : _submit(),
-                  ),
-                  if (_error != null) ...[
                     const SizedBox(height: 16),
-                    Text(
-                      _error!,
+                    const Text(
+                      'Emby Player',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '连接你的媒体库，开始观影',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: kTextDim, fontSize: 14),
+                    ),
+                    const SizedBox(height: 36),
+                    TextFormField(
+                      controller: _server,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: _field(
+                        '服务器地址',
+                        'http://192.168.1.10:8096 或 https://域名/emby',
+                        Icons.dns_outlined,
+                      ),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? '请输入服务器地址' : null,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _username,
+                      autocorrect: false,
+                      decoration: _field('用户名', null, Icons.person_outline),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? '请输入用户名' : null,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: _password,
+                      obscureText: !_showPassword,
+                      decoration: _field('密码', null, Icons.lock_outline)
+                          .copyWith(
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _showPassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                color: kTextDim,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _showPassword = !_showPassword),
+                            ),
+                          ),
+                      onFieldSubmitted: (_) => _busy ? null : _submit(),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 26),
+                    FilledButton(
+                      onPressed: _busy ? null : _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: kAccent,
+                        foregroundColor: const Color(0xFF06231E),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      child: _busy
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('登录'),
                     ),
                   ],
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    onPressed: _busy ? null : _submit,
-                    child: _busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('登录'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -166,12 +293,29 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
+class _HomeData {
+  const _HomeData(this.views, this.resume);
+  final List<LibraryView> views;
+  final List<MediaItem> resume;
+}
+
 class _HomePageState extends State<HomePage> {
   late final EmbyApi _api = EmbyApi(widget.session);
-  late Future<List<LibraryView>> _future = _api.views();
+  late Future<_HomeData> _future = _load();
+
+  Future<_HomeData> _load() async {
+    final results = await Future.wait([
+      _api.views(),
+      _api.resumeItems().catchError((_) => <MediaItem>[]),
+    ]);
+    return _HomeData(
+      results[0] as List<LibraryView>,
+      results[1] as List<MediaItem>,
+    );
+  }
 
   Future<void> _refresh() async {
-    setState(() => _future = _api.views());
+    setState(() => _future = _load());
     await _future;
   }
 
@@ -180,26 +324,35 @@ class _HomePageState extends State<HomePage> {
     widget.onLogout();
   }
 
+  void _openDetail(MediaItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DetailPage(api: _api, item: item),
+      ),
+    );
+  }
+
+  void _play(MediaItem item) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerPage(api: _api, item: item),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('媒体库'),
-        actions: [
-          IconButton(
-            tooltip: '退出登录（${widget.session.username}）',
-            icon: const Icon(Icons.logout),
-            onPressed: _logout,
-          ),
-        ],
-      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: FutureBuilder<List<LibraryView>>(
+        color: kAccent,
+        child: FutureBuilder<_HomeData>(
           future: _future,
           builder: (context, snap) {
             if (snap.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(
+                child: CircularProgressIndicator(color: kAccent),
+              );
             }
             if (snap.hasError) {
               return _ErrorView(
@@ -207,60 +360,153 @@ class _HomePageState extends State<HomePage> {
                 onRetry: _refresh,
               );
             }
-            final views = snap.data ?? const <LibraryView>[];
-            if (views.isEmpty) {
+            final data = snap.data!;
+            if (data.views.isEmpty) {
               return const _EmptyView(message: '服务器上没有可访问的媒体库');
             }
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final cols = _columnsForWidth(constraints.maxWidth);
-                return GridView.builder(
-                  padding: const EdgeInsets.all(16),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 1.4,
+            final hero = data.resume.isNotEmpty ? data.resume.first : null;
+            return CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverAppBar(
+                  expandedHeight: hero == null ? 120 : 300,
+                  pinned: true,
+                  backgroundColor: kBg,
+                  title: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.play_circle_fill_rounded,
+                        color: kAccent,
+                        size: 26,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Emby Player',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ],
                   ),
-                  itemCount: views.length,
-                  itemBuilder: (context, i) {
-                    final view = views[i];
-                    return Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => LibraryPage(api: _api, view: view),
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              view.collectionType == 'tvshows'
-                                  ? Icons.live_tv_outlined
-                                  : Icons.movie_outlined,
-                              size: 40,
-                            ),
-                            const SizedBox(height: 8),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: Text(
-                                view.name,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                          ],
+                  actions: [
+                    IconButton(
+                      tooltip: '搜索',
+                      icon: const Icon(Icons.search_rounded),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SearchPage(api: _api),
                         ),
                       ),
-                    );
-                  },
-                );
-              },
+                    ),
+                    IconButton(
+                      tooltip: '退出登录（${widget.session.username}）',
+                      icon: const Icon(Icons.logout_rounded),
+                      onPressed: _logout,
+                    ),
+                  ],
+                  flexibleSpace: hero == null
+                      ? null
+                      : FlexibleSpaceBar(
+                          background: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _backdropImage(_api, hero),
+                              const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.black54,
+                                      Colors.transparent,
+                                      kBg,
+                                    ],
+                                    stops: [0, 0.45, 1],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 20,
+                                right: 20,
+                                bottom: 18,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      '继续观看',
+                                      style: TextStyle(
+                                        color: kAccent,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 2,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      hero.seriesName ?? hero.displayTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _metaLine(hero),
+                                      style: const TextStyle(color: kTextDim),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    FilledButton.icon(
+                                      onPressed: () => _play(hero),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: kAccent,
+                                        foregroundColor: const Color(
+                                          0xFF06231E,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                      ),
+                                      icon: const Icon(Icons.play_arrow_rounded),
+                                      label: Text(
+                                        '继续播放 ${formatDuration(hero.resumePosition)}',
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                ),
+                if (data.resume.length > 1)
+                  SliverToBoxAdapter(
+                    child: _Section(
+                      title: '继续观看',
+                      child: _ContinueRow(
+                        api: _api,
+                        items: data.resume.skip(1).toList(),
+                        onTap: _play,
+                      ),
+                    ),
+                  ),
+                for (final view in data.views)
+                  SliverToBoxAdapter(
+                    child: _LibrarySection(
+                      api: _api,
+                      view: view,
+                      onOpenLibrary: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => LibraryPage(api: _api, view: view),
+                        ),
+                      ),
+                      onTapItem: _openDetail,
+                    ),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 32)),
+              ],
             );
           },
         ),
@@ -269,14 +515,203 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// Poster-wall column count by available width:
-/// phone / tablet / Windows desktop breakpoints.
-int _columnsForWidth(double width) {
-  if (width < 600) return 3; // phone portrait
-  if (width < 900) return 4; // phone landscape / small tablet
-  if (width < 1200) return 5; // tablet / small window
-  if (width < 1600) return 6; // desktop window
-  return 8; // large desktop
+class _Section extends StatelessWidget {
+  const _Section({required this.title, required this.child, this.onMore});
+
+  final String title;
+  final Widget child;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 12, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 4,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: kAccent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              if (onMore != null)
+                TextButton.icon(
+                  onPressed: onMore,
+                  icon: const Text('全部'),
+                  label: const Icon(Icons.chevron_right_rounded, size: 18),
+                  style: TextButton.styleFrom(foregroundColor: kTextDim),
+                ),
+            ],
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _LibrarySection extends StatelessWidget {
+  const _LibrarySection({
+    required this.api,
+    required this.view,
+    required this.onOpenLibrary,
+    required this.onTapItem,
+  });
+
+  final EmbyApi api;
+  final LibraryView view;
+  final VoidCallback onOpenLibrary;
+  final void Function(MediaItem item) onTapItem;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Section(
+      title: view.name,
+      onMore: onOpenLibrary,
+      child: FutureBuilder<List<MediaItem>>(
+        future: api.latestItems(parentId: view.id, limit: 20),
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const SizedBox(
+              height: 210,
+              child: Center(
+                child: CircularProgressIndicator(color: kAccent),
+              ),
+            );
+          }
+          final items = snap.data ?? const <MediaItem>[];
+          if (items.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Text('暂无内容', style: TextStyle(color: kTextDim)),
+            );
+          }
+          return SizedBox(
+            height: 252,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (_, i) => SizedBox(
+                width: 132,
+                child: _PosterCard(
+                  api: api,
+                  item: items[i],
+                  onTap: () => onTapItem(items[i]),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ContinueRow extends StatelessWidget {
+  const _ContinueRow({
+    required this.api,
+    required this.items,
+    required this.onTap,
+  });
+
+  final EmbyApi api;
+  final List<MediaItem> items;
+  final void Function(MediaItem item) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 196,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (_, i) {
+          final item = items[i];
+          return SizedBox(
+            width: 280,
+            child: InkWell(
+              onTap: () => onTap(item),
+              borderRadius: BorderRadius.circular(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    height: 148,
+                    decoration: _cardDecoration(),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _backdropImage(api, item, maxWidth: 640),
+                          const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Colors.transparent, Colors.black54],
+                              ),
+                            ),
+                          ),
+                          const Center(
+                            child: Icon(
+                              Icons.play_circle_fill_rounded,
+                              size: 46,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          Positioned(
+                            left: 10,
+                            right: 10,
+                            bottom: 10,
+                            child: _progressBar(item.playedPercentage),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    item.seriesName ?? item.displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    item.isEpisode
+                        ? '${item.displayTitle} · 还剩 ${formatDuration(item.duration - item.resumePosition)}'
+                        : '还剩 ${formatDuration(item.duration - item.resumePosition)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- library
@@ -292,63 +727,350 @@ class LibraryPage extends StatefulWidget {
 }
 
 class _LibraryPageState extends State<LibraryPage> {
-  late Future<List<MediaItem>> _future = widget.api.items(widget.view.id);
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: kBg,
+          title: Text(
+            widget.view.name,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          bottom: const TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            indicatorColor: kAccent,
+            labelColor: Colors.white,
+            unselectedLabelColor: kTextDim,
+            labelStyle: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            tabs: [
+              Tab(text: '全部'),
+              Tab(text: '文件夹'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _AllItemsTab(api: widget.api, parentId: widget.view.id),
+            _FolderTab(
+              api: widget.api,
+              parentId: widget.view.id,
+              title: widget.view.name,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-  Future<void> _refresh() async {
-    setState(() => _future = widget.api.items(widget.view.id));
-    await _future;
+/// All items in the library, paged as the user scrolls so libraries
+/// with thousands of entries are not truncated.
+class _AllItemsTab extends StatefulWidget {
+  const _AllItemsTab({required this.api, required this.parentId});
+
+  final EmbyApi api;
+  final String parentId;
+
+  @override
+  State<_AllItemsTab> createState() => _AllItemsTabState();
+}
+
+class _AllItemsTabState extends State<_AllItemsTab> {
+  static const _pageSize = 200;
+  final _scroll = ScrollController();
+  final List<MediaItem> _items = [];
+  int _total = 0;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    _loadFirst();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 800) {
+      _loadMore();
+    }
+  }
+
+  Future<void> _loadFirst() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final (list, total) =
+          await widget.api.itemsPage(widget.parentId, limit: _pageSize);
+      if (!mounted) return;
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(list);
+        _total = total;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || _items.length >= _total) return;
+    setState(() => _loadingMore = true);
+    try {
+      final (list, total) = await widget.api.itemsPage(
+        widget.parentId,
+        limit: _pageSize,
+        startIndex: _items.length,
+      );
+      if (!mounted) return;
+      setState(() {
+        _items.addAll(list);
+        _total = total;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMore = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.view.name)),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: FutureBuilder<List<MediaItem>>(
-          future: _future,
-          builder: (context, snap) {
-            if (snap.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snap.hasError) {
-              return _ErrorView(
-                message: snap.error.toString(),
-                onRetry: _refresh,
-              );
-            }
-            final items = snap.data ?? const <MediaItem>[];
-            if (items.isEmpty) {
-              return const _EmptyView(message: '这个媒体库里暂无电影 / 剧集');
-            }
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final cols = _columnsForWidth(constraints.maxWidth);
-                return GridView.builder(
-                  padding: const EdgeInsets.all(12),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: cols,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 10,
-                    // Poster (2:3) + title/year lines below.
-                    childAspectRatio: 0.52,
-                  ),
-                  itemCount: items.length,
-                  itemBuilder: (context, i) => _PosterCard(
-                    api: widget.api,
-                    item: items[i],
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            DetailPage(api: widget.api, item: items[i]),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            );
-          },
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator(color: kAccent));
+    }
+    if (_error != null) {
+      return _ErrorView(message: _error!, onRetry: _loadFirst);
+    }
+    if (_items.isEmpty) {
+      return const _EmptyView(message: '这个媒体库里暂无电影 / 剧集');
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+          child: Row(
+            children: [
+              const Icon(Icons.sort_rounded, color: kTextDim, size: 20),
+              const SizedBox(width: 6),
+              const Text('名称', style: TextStyle(color: kTextDim)),
+              const Spacer(),
+              Text(
+                '$_total 项目',
+                style: const TextStyle(color: kTextDim),
+              ),
+            ],
+          ),
         ),
+        Expanded(
+          child: GridView.builder(
+            controller: _scroll,
+            padding: const EdgeInsets.all(18),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 176,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 20,
+              childAspectRatio: 0.56,
+            ),
+            itemCount: _items.length + (_loadingMore ? 1 : 0),
+            itemBuilder: (context, i) {
+              if (i >= _items.length) {
+                return const Center(
+                  child: CircularProgressIndicator(color: kAccent),
+                );
+              }
+              return _PosterCard(
+                api: widget.api,
+                item: _items[i],
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        DetailPage(api: widget.api, item: _items[i]),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Folder browsing: direct children only, folders open another level,
+/// media items open their detail page.
+class _FolderTab extends StatefulWidget {
+  const _FolderTab({
+    required this.api,
+    required this.parentId,
+    required this.title,
+  });
+
+  final EmbyApi api;
+  final String parentId;
+  final String title;
+
+  @override
+  State<_FolderTab> createState() => _FolderTabState();
+}
+
+class _FolderTabState extends State<_FolderTab> {
+  late Future<List<MediaItem>> _future =
+      widget.api.folderChildren(widget.parentId);
+
+  Future<void> _refresh() async {
+    setState(() => _future = widget.api.folderChildren(widget.parentId));
+    await _future;
+  }
+
+  void _open(MediaItem item) {
+    if (item.isFolder || item.type == 'BoxSet') {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(
+              backgroundColor: kBg,
+              title: Text(
+                item.name,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+            body: _FolderTab(
+              api: widget.api,
+              parentId: item.id,
+              title: item.name,
+            ),
+          ),
+        ),
+      );
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DetailPage(api: widget.api, item: item),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      color: kAccent,
+      child: FutureBuilder<List<MediaItem>>(
+        future: _future,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(color: kAccent),
+            );
+          }
+          if (snap.hasError) {
+            return _ErrorView(
+              message: snap.error.toString(),
+              onRetry: _refresh,
+            );
+          }
+          final items = snap.data ?? const <MediaItem>[];
+          if (items.isEmpty) {
+            return const _EmptyView(message: '这个文件夹是空的');
+          }
+          return GridView.builder(
+            padding: const EdgeInsets.all(18),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 176,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 20,
+              childAspectRatio: 0.56,
+            ),
+            itemCount: items.length,
+            itemBuilder: (context, i) {
+              final item = items[i];
+              if (item.isFolder || item.type == 'BoxSet') {
+                return _FolderCard(item: item, onTap: () => _open(item));
+              }
+              return _PosterCard(
+                api: widget.api,
+                item: item,
+                onTap: () => _open(item),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FolderCard extends StatelessWidget {
+  const _FolderCard({required this.item, required this.onTap});
+
+  final MediaItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [kSurfaceHi, kSurface],
+                ),
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 14,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.folder_rounded,
+                size: 64,
+                color: kAccent,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            item.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+          if (item.childCount != null)
+            Text(
+              '${item.childCount} 项目',
+              style: const TextStyle(color: kTextDim, fontSize: 12),
+            ),
+        ],
       ),
     );
   }
@@ -369,64 +1091,165 @@ class _PosterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.network(
-                    api.posterUrl(item.id),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Container(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHighest,
-                      child: const Icon(Icons.movie_outlined, size: 40),
-                    ),
-                    loadingBuilder: (_, child, progress) => progress == null
-                        ? child
-                        : Container(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerHighest,
-                            child: const Center(
-                              child: CircularProgressIndicator(),
+            child: Container(
+              decoration: _cardDecoration(),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _networkImage(api.posterUrl(item.id)),
+                    if (item.communityRating != null)
+                      Positioned(
+                        left: 8,
+                        top: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '★ ${item.communityRating!.toStringAsFixed(1)}',
+                            style: const TextStyle(
+                              color: Color(0xFFFFC94D),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                  ),
-                  if (item.hasResume && item.playedPercentage != null)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: LinearProgressIndicator(
-                        value: (item.playedPercentage! / 100).clamp(0, 1),
-                        minHeight: 4,
+                        ),
                       ),
-                    ),
-                ],
+                    if (item.hasResume && item.playedPercentage != null)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: _progressBar(item.playedPercentage),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             item.name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
           ),
           if (item.productionYear != null)
             Text(
               '${item.productionYear}',
-              style: Theme.of(context).textTheme.bodySmall,
+              style: const TextStyle(color: kTextDim, fontSize: 12),
             ),
         ],
       ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------- search
+
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key, required this.api});
+
+  final EmbyApi api;
+
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  final _controller = TextEditingController();
+  Timer? _debounce;
+  Future<List<MediaItem>>? _future;
+  String _term = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 450), () {
+      final term = value.trim();
+      setState(() {
+        _term = term;
+        _future = term.isEmpty ? null : widget.api.searchItems(term);
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: kBg,
+        title: TextField(
+          controller: _controller,
+          autofocus: true,
+          onChanged: _onChanged,
+          decoration: const InputDecoration(
+            hintText: '搜索电影 / 剧集',
+            border: InputBorder.none,
+            hintStyle: TextStyle(color: kTextDim),
+          ),
+        ),
+      ),
+      body: _future == null
+          ? const _EmptyView(message: '输入片名开始搜索')
+          : FutureBuilder<List<MediaItem>>(
+              future: _future,
+              builder: (context, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(
+                    child: CircularProgressIndicator(color: kAccent),
+                  );
+                }
+                if (snap.hasError) {
+                  return _ErrorView(
+                    message: snap.error.toString(),
+                    onRetry: () async => _onChanged(_term),
+                  );
+                }
+                final items = snap.data ?? const <MediaItem>[];
+                if (items.isEmpty) {
+                  return _EmptyView(message: '没有找到「$_term」');
+                }
+                return GridView.builder(
+                  padding: const EdgeInsets.all(18),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 176,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 20,
+                    childAspectRatio: 0.56,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (context, i) => _PosterCard(
+                    api: widget.api,
+                    item: items[i],
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            DetailPage(api: widget.api, item: items[i]),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -444,8 +1267,9 @@ class DetailPage extends StatefulWidget {
 }
 
 class _DetailPageState extends State<DetailPage> {
-  late final Future<MediaItem> _detailFuture = widget.api.itemDetail(widget.item.id);
+  late Future<MediaItem> _detailFuture = widget.api.itemDetail(widget.item.id);
   Future<List<MediaItem>>? _episodesFuture;
+  int? _season;
 
   @override
   void initState() {
@@ -455,172 +1279,350 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
-  void _play(MediaItem item) {
-    Navigator.of(context).push(
+  Future<void> _play(MediaItem item) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PlayerPage(api: widget.api, item: item),
       ),
+    );
+    // Refresh resume progress after returning from playback.
+    if (!mounted) return;
+    setState(() {
+      _detailFuture = widget.api.itemDetail(widget.item.id);
+      if (widget.item.isSeries) {
+        _episodesFuture = widget.api.episodes(widget.item.id);
+      }
+    });
+  }
+
+  Widget _chip(String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Text(label, style: const TextStyle(fontSize: 12.5)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.item.name)),
       body: FutureBuilder<MediaItem>(
         future: _detailFuture,
         builder: (context, snap) {
-          // Fall back to the list item while detail loads / on error so
-          // the page is never a dead end.
           final item = snap.data ?? widget.item;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.network(
-                      widget.api.posterUrl(item.id, maxWidth: 300),
-                      width: 140,
-                      height: 210,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        width: 140,
-                        height: 210,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest,
-                        child: const Icon(Icons.movie_outlined, size: 48),
+          return CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                expandedHeight: 330,
+                pinned: true,
+                backgroundColor: kBg,
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _backdropImage(widget.api, item),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black45,
+                              Colors.transparent,
+                              kBg,
+                            ],
+                            stops: [0, 0.4, 1],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Container(
+                        width: 128,
+                        height: 192,
+                        decoration: _cardDecoration(),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: _networkImage(
+                            widget.api.posterUrl(item.id, maxWidth: 400),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.displayTitle,
+                              style: const TextStyle(
+                                fontSize: 27,
+                                fontWeight: FontWeight.w800,
+                                height: 1.15,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _metaLine(item),
+                              style: const TextStyle(color: kTextDim),
+                            ),
+                            if (item.genres.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final g in item.genres.take(4))
+                                    _chip(g),
+                                  if (item.officialRating != null)
+                                    _chip(item.officialRating!),
+                                ],
+                              ),
+                            ],
+                            if (!item.isSeries) ...[
+                              const SizedBox(height: 16),
+                              FilledButton.icon(
+                                onPressed: () => _play(item),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: kAccent,
+                                  foregroundColor: const Color(0xFF06231E),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 22,
+                                    vertical: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.play_arrow_rounded),
+                                label: Text(
+                                  item.hasResume
+                                      ? '继续播放 ${formatDuration(item.resumePosition)}'
+                                      : '播放',
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (item.hasResume && !item.isSeries)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: _progressBar(item.playedPercentage),
+                  ),
+                ),
+              if (snap.hasError)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: Text(
+                      '详情加载失败：${snap.error}',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
+                ),
+              if (item.overview != null && item.overview!.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          item.displayTitle,
-                          style: Theme.of(context).textTheme.headlineSmall,
+                        const Text(
+                          '简介',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                         const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 4,
-                          children: [
-                            if (item.productionYear != null)
-                              Text('${item.productionYear}'),
-                            if (item.communityRating != null)
-                              Text(
-                                '★ ${item.communityRating!.toStringAsFixed(1)}',
-                              ),
-                            if (item.duration > Duration.zero)
-                              Text(formatDuration(item.duration)),
-                            Text(item.isSeries ? '剧集' : '电影'),
-                          ],
+                        Text(
+                          item.overview!,
+                          style: const TextStyle(
+                            color: Color(0xFFC7D2DF),
+                            height: 1.65,
+                            fontSize: 14.5,
+                          ),
                         ),
-                        if (item.hasResume) ...[
-                          const SizedBox(height: 12),
-                          LinearProgressIndicator(
-                            value: item.playedPercentage == null
-                                ? null
-                                : (item.playedPercentage! / 100).clamp(0, 1),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '已看到 ${formatDuration(item.resumePosition)}'
-                            '${item.duration > Duration.zero ? ' / ${formatDuration(item.duration)}' : ''}',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                        if (!item.isSeries) ...[
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            onPressed: () => _play(item),
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(
-                              item.hasResume
-                                  ? '继续播放 ${formatDuration(item.resumePosition)}'
-                                  : '播放',
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
-                ],
-              ),
-              if (snap.hasError) ...[
-                const SizedBox(height: 12),
-                Text(
-                  '详情加载失败：${snap.error}',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
-              ],
-              if (item.overview != null && item.overview!.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                Text('简介', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 6),
-                Text(item.overview!),
-              ],
-              if (item.isSeries) ...[
-                const SizedBox(height: 20),
-                Text('选集', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                FutureBuilder<List<MediaItem>>(
-                  future: _episodesFuture,
-                  builder: (context, epSnap) {
-                    if (epSnap.connectionState == ConnectionState.waiting) {
-                      return const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator()),
-                      );
-                    }
-                    if (epSnap.hasError) {
-                      return Text('集数加载失败：${epSnap.error}');
-                    }
-                    final episodes = epSnap.data ?? const <MediaItem>[];
-                    if (episodes.isEmpty) {
-                      return const Text('暂无集数');
-                    }
-                    return Column(
-                      children: [
-                        for (final ep in episodes)
-                          ListTile(
-                            leading: const Icon(Icons.play_circle_outline),
-                            title: Text(ep.displayTitle),
-                            subtitle: Text(
-                              [
-                                if (ep.duration > Duration.zero)
-                                  formatDuration(ep.duration),
-                                if (ep.hasResume)
-                                  '继续 ${formatDuration(ep.resumePosition)}',
-                              ].join(' · '),
-                            ),
-                            trailing:
-                                ep.hasResume && ep.playedPercentage != null
-                                ? SizedBox(
-                                    width: 64,
-                                    child: LinearProgressIndicator(
-                                      value: (ep.playedPercentage! / 100).clamp(
-                                        0,
-                                        1,
-                                      ),
-                                    ),
-                                  )
-                                : null,
-                            onTap: () => _play(ep),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ],
+              if (item.isSeries)
+                SliverToBoxAdapter(child: _episodesSection()),
+              const SliverToBoxAdapter(child: SizedBox(height: 36)),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _episodesSection() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 26, 20, 0),
+      child: FutureBuilder<List<MediaItem>>(
+        future: _episodesFuture,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(
+                child: CircularProgressIndicator(color: kAccent),
+              ),
+            );
+          }
+          if (snap.hasError) {
+            return Text('集数加载失败：${snap.error}');
+          }
+          final episodes = snap.data ?? const <MediaItem>[];
+          if (episodes.isEmpty) return const Text('暂无集数');
+          final seasons =
+              episodes
+                  .map((e) => e.parentIndexNumber ?? 1)
+                  .toSet()
+                  .toList()
+                ..sort();
+          final season = _season ?? seasons.first;
+          final shown = episodes
+              .where((e) => (e.parentIndexNumber ?? 1) == season)
+              .toList();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '选集',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              if (seasons.length > 1) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final s in seasons)
+                      ChoiceChip(
+                        label: Text('第 $s 季'),
+                        selected: s == season,
+                        selectedColor: kAccent,
+                        backgroundColor: kSurface,
+                        labelStyle: TextStyle(
+                          color: s == season
+                              ? const Color(0xFF06231E)
+                              : Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        onSelected: (_) => setState(() => _season = s),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              for (final ep in shown) _episodeTile(ep),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _episodeTile(MediaItem ep) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        onTap: () => _play(ep),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: kSurface,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 128,
+                  height: 72,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _networkImage(
+                        widget.api.posterUrl(ep.id, maxWidth: 400),
+                        fallbackIcon: Icons.live_tv_outlined,
+                      ),
+                      const Center(
+                        child: Icon(
+                          Icons.play_circle_fill_rounded,
+                          color: Colors.white70,
+                          size: 30,
+                        ),
+                      ),
+                      if (ep.hasResume && ep.playedPercentage != null)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: _progressBar(ep.playedPercentage),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ep.displayTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        if (ep.duration > Duration.zero)
+                          formatDuration(ep.duration),
+                        if (ep.hasResume)
+                          '继续 ${formatDuration(ep.resumePosition)}',
+                      ].join('  ·  '),
+                      style: const TextStyle(color: kTextDim, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: kTextDim),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -640,7 +1642,7 @@ class _ErrorView extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
         const SizedBox(height: 120),
-        const Icon(Icons.cloud_off_outlined, size: 48),
+        const Icon(Icons.cloud_off_outlined, size: 48, color: kTextDim),
         const SizedBox(height: 12),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -648,7 +1650,14 @@ class _ErrorView extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Center(
-          child: FilledButton(onPressed: onRetry, child: const Text('重试')),
+          child: FilledButton(
+            onPressed: onRetry,
+            style: FilledButton.styleFrom(
+              backgroundColor: kAccent,
+              foregroundColor: const Color(0xFF06231E),
+            ),
+            child: const Text('重试'),
+          ),
         ),
       ],
     );
@@ -662,14 +1671,15 @@ class _EmptyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      children: [
-        const SizedBox(height: 120),
-        const Icon(Icons.inbox_outlined, size: 48),
-        const SizedBox(height: 12),
-        Text(message, textAlign: TextAlign.center),
-      ],
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.inbox_outlined, size: 48, color: kTextDim),
+          const SizedBox(height: 12),
+          Text(message, style: const TextStyle(color: kTextDim)),
+        ],
+      ),
     );
   }
 }

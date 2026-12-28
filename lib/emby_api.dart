@@ -232,22 +232,107 @@ class EmbyApi {
   /// Episodes stay out because they are not in IncludeItemTypes.
   /// `Video` covers loose video files that Emby did not identify as a
   /// movie or series.
-  Future<List<MediaItem>> items(String parentId) async {
+  Future<List<MediaItem>> items(
+    String parentId, {
+    int limit = 200,
+    int startIndex = 0,
+  }) async {
+    final (list, _) = await itemsPage(
+      parentId,
+      limit: limit,
+      startIndex: startIndex,
+    );
+    return list;
+  }
+
+  /// One page of library items plus the server-side total count, so
+  /// large libraries (thousands of entries) can page instead of
+  /// silently truncating at the first [limit].
+  Future<(List<MediaItem>, int)> itemsPage(
+    String parentId, {
+    int limit = 200,
+    int startIndex = 0,
+  }) async {
     final j = await _getJson('/Users/${session.userId}/Items', {
       'ParentId': parentId,
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Series,Video',
-      'Fields': 'Overview,UserData',
+      'Fields': 'Overview,UserData,Genres',
       'SortBy': 'SortName',
       'SortOrder': 'Ascending',
-      'Limit': '200',
+      'Limit': '$limit',
+      'StartIndex': '$startIndex',
     });
+    final total = ((j as Map?)?['TotalRecordCount'] as num?)?.toInt() ?? 0;
+    return (_parseItems(j), total);
+  }
+
+  /// Direct children of a library/folder for folder browsing
+  /// (non-recursive, folders first). Mirrors the 文件夹 tab in Hills.
+  Future<List<MediaItem>> folderChildren(String parentId) async {
+    final j = await _getJson('/Users/${session.userId}/Items', {
+      'ParentId': parentId,
+      'Recursive': 'false',
+      'IncludeItemTypes': 'Folder,Movie,Series,Video,BoxSet',
+      'Fields': 'Overview,UserData,Genres,ChildCount',
+      'SortBy': 'IsFolder,SortName',
+      'SortOrder': 'Descending,Ascending',
+      'Limit': '500',
+    });
+    return _parseItems(j);
+  }
+
+
+  List<MediaItem> _parseItems(dynamic j) {
     final list = (j as Map?)?['Items'] as List? ?? const [];
     return list
         .whereType<Map>()
         .map((e) => MediaItem.fromJson(e.cast<String, dynamic>()))
         .where((i) => i.id.isNotEmpty)
         .toList();
+  }
+
+  /// Continue-watching row for the home screen.
+  Future<List<MediaItem>> resumeItems({int limit = 20}) async {
+    final j = await _getJson('/Users/${session.userId}/Items/Resume', {
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Episode,Video',
+      'Fields': 'Overview,UserData,Genres',
+      'Limit': '$limit',
+    });
+    return _parseItems(j);
+  }
+
+  /// Recently added items, optionally scoped to one library.
+  Future<List<MediaItem>> latestItems({String? parentId, int limit = 20}) async {
+    final j = await _getJson('/Users/${session.userId}/Items/Latest', {
+      if (parentId != null) 'ParentId': parentId,
+      'IncludeItemTypes': 'Movie,Series,Video',
+      'Fields': 'Overview,UserData,Genres',
+      'Limit': '$limit',
+    });
+    // /Items/Latest returns a bare array, not an {Items: [...]} envelope.
+    if (j is List) {
+      return j
+          .whereType<Map>()
+          .map((e) => MediaItem.fromJson(e.cast<String, dynamic>()))
+          .where((i) => i.id.isNotEmpty)
+          .toList();
+    }
+    return _parseItems(j);
+  }
+
+  Future<List<MediaItem>> searchItems(String term, {int limit = 60}) async {
+    final j = await _getJson('/Users/${session.userId}/Items', {
+      'SearchTerm': term,
+      'Recursive': 'true',
+      'IncludeItemTypes': 'Movie,Series,Video',
+      'Fields': 'Overview,UserData,Genres',
+      'SortBy': 'SortName',
+      'SortOrder': 'Ascending',
+      'Limit': '$limit',
+    });
+    return _parseItems(j);
   }
 
   Future<MediaItem> itemDetail(String itemId) async {
@@ -272,6 +357,13 @@ class EmbyApi {
   /// still loads if the server 302-redirects to another host.
   String posterUrl(String itemId, {int maxWidth = 400}) =>
       '$_base/Items/$itemId/Images/Primary'
+      '?maxWidth=$maxWidth&api_key=${Uri.encodeQueryComponent(session.token)}';
+
+  /// Wide backdrop image URL (hero / detail header / continue cards).
+  /// Falls back server-side to a 404 when the item has no backdrop;
+  /// callers pair this with an errorBuilder that shows the poster.
+  String backdropUrl(String itemId, {int maxWidth = 1280}) =>
+      '$_base/Items/$itemId/Images/Backdrop'
       '?maxWidth=$maxWidth&api_key=${Uri.encodeQueryComponent(session.token)}';
 
   // -------------------------------------------------------------- playback

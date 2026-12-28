@@ -40,12 +40,21 @@ class _EmbyPlayerAppState extends State<EmbyPlayerApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Emby Player 验证版',
+      title: 'Emby Player',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.teal,
-          brightness: Brightness.dark,
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: const Color(0xFF0A0E13),
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFF2DD4BF),
+          secondary: Color(0xFF2DD4BF),
+          surface: Color(0xFF151D27),
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF0A0E13),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
         ),
         useMaterial3: true,
       ),
