@@ -93,6 +93,7 @@ class MediaItem {
     this.primaryImageTag,
     this.thumbImageTag,
     this.seriesPrimaryImageTag,
+    this.people = const [],
   });
 
   final String id;
@@ -124,6 +125,7 @@ class MediaItem {
   final String? primaryImageTag;
   final String? thumbImageTag;
   final String? seriesPrimaryImageTag;
+  final List<Person> people;
 
   bool get isFolder => type == 'Folder' || type == 'CollectionFolder';
 
@@ -184,6 +186,10 @@ class MediaItem {
       primaryImageTag: (j['ImageTags'] as Map?)?['Primary']?.toString(),
       thumbImageTag: (j['ImageTags'] as Map?)?['Thumb']?.toString(),
       seriesPrimaryImageTag: j['SeriesPrimaryImageTag']?.toString(),
+      people: [
+        for (final p in (j['People'] as List? ?? const []))
+          if (p is Map) Person.fromJson(p.cast<String, dynamic>()),
+      ],
     );
   }
 }
@@ -263,4 +269,21 @@ String formatDuration(Duration d) {
   final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
   final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
   return h > 0 ? '$h:$m:$s' : '$m:$s';
+}
+
+
+class Person {
+  const Person({required this.id, required this.name, this.role, this.type});
+
+  factory Person.fromJson(Map<String, dynamic> j) => Person(
+    id: j['Id']?.toString() ?? '',
+    name: j['Name']?.toString() ?? '',
+    role: j['Role']?.toString(),
+    type: j['Type']?.toString(),
+  );
+
+  final String id;
+  final String name;
+  final String? role;
+  final String? type;
 }

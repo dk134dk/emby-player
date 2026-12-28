@@ -66,7 +66,38 @@ class _EmbyPlayerAppState extends State<EmbyPlayerApp> {
           'Microsoft YaHei UI',
           'sans-serif',
         ],
-        scaffoldBackgroundColor: const Color(0xFF000000),
+        // Hills text hierarchy: medium body, tight titles, relaxed
+        // line height. Variable font weight via fontVariations.
+        textTheme: const TextTheme(
+          bodyLarge: TextStyle(
+            fontSize: 16,
+            height: 1.45,
+            fontWeight: FontWeight.w400,
+          ),
+          bodyMedium: TextStyle(
+            fontSize: 15,
+            height: 1.5,
+            fontWeight: FontWeight.w400,
+          ),
+          bodySmall: TextStyle(
+            fontSize: 12.5,
+            height: 1.4,
+            color: Color(0xFF9AA3AF),
+            fontWeight: FontWeight.w400,
+          ),
+          titleLarge: TextStyle(
+            fontSize: 22,
+            height: 1.25,
+            letterSpacing: -0.3,
+            fontWeight: FontWeight.w700,
+          ),
+          titleMedium: TextStyle(
+            fontSize: 16,
+            height: 1.3,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        scaffoldBackgroundColor: const Color(0xFF0B0E13),
         colorScheme: const ColorScheme.dark(
           primary: Color(0xFF2DD4BF),
           secondary: Color(0xFF2DD4BF),

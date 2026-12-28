@@ -109,13 +109,15 @@ class _FallbackImageState extends State<_FallbackImage> {
 /// Backdrop with series/poster fallbacks.
 Widget _backdropImage(EmbyApi api, MediaItem item, {int maxWidth = 1920}) {
   return _FallbackImage([
+    // Series backdrop first: episode backdrop/thumb are usually
+    // missing on this server, and leading with 404s left cards blank.
+    if (item.seriesId != null)
+      api.backdropUrl(item.seriesId!, maxWidth: maxWidth),
+    if (item.parentBackdropItemId != null)
+      api.backdropUrl(item.parentBackdropItemId!, maxWidth: maxWidth),
     api.backdropUrl(item.id, maxWidth: maxWidth),
     if (item.thumbImageTag != null)
       api.thumbUrl(item.id, maxWidth: maxWidth, tag: item.thumbImageTag),
-    if (item.parentBackdropItemId != null)
-      api.backdropUrl(item.parentBackdropItemId!, maxWidth: maxWidth),
-    if (item.seriesId != null)
-      api.backdropUrl(item.seriesId!, maxWidth: maxWidth),
     if (item.seriesId != null)
       api.posterUrl(
         item.seriesId!,
@@ -271,7 +273,7 @@ class _LoginPageState extends State<LoginPage> {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 32,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 0.5,
                       ),
                     ),
@@ -516,7 +518,7 @@ class _HomePageState extends State<HomePage> {
                       SizedBox(width: 8),
                       Text(
                         'Emby Player',
-                        style: TextStyle(fontWeight: FontWeight.w800),
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
@@ -822,7 +824,7 @@ class _HeroCarouselState extends State<_HeroCarousel> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 38,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -979,7 +981,7 @@ class _Section extends StatelessWidget {
                   title,
                   style: const TextStyle(
                     fontSize: 21,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: -0.3,
                   ),
                 ),
@@ -1097,7 +1099,7 @@ class _ContinueRow extends StatelessWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          _backdropImage(api, item, maxWidth: 640),
+                          _backdropImage(api, item, maxWidth: 1280),
                           const DecoratedBox(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
@@ -1168,7 +1170,7 @@ class LibraryPage extends StatelessWidget {
           backgroundColor: kBg,
           title: Text(
             view.name,
-            style: const TextStyle(fontWeight: FontWeight.w800),
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           actions: [
             IconButton(
@@ -1304,7 +1306,7 @@ class _ItemGridTabState extends State<_ItemGridTab> {
               backgroundColor: kBg,
               title: Text(
                 item.name,
-                style: const TextStyle(fontWeight: FontWeight.w800),
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
             body: _FolderTab(
@@ -1431,7 +1433,7 @@ class _CategoryTab extends StatelessWidget {
                       backgroundColor: kBg,
                       title: Text(
                         cat.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                     body: _ItemGridTab(
@@ -1500,7 +1502,7 @@ class _AllItemsTabState extends State<_AllItemsTab> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _loadFirst();
+    _restoreSort();
   }
 
   @override
@@ -1513,6 +1515,19 @@ class _AllItemsTabState extends State<_AllItemsTab> {
     if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 800) {
       _loadMore();
     }
+  }
+
+  Future<void> _restoreSort() async {
+    final saved = await PortableStore.getString('sort_${widget.parentId}');
+    if (saved != null) {
+      final parts = saved.split('|');
+      if (parts.length == 3) {
+        _sortBy = parts[0];
+        _sortLabel = parts[1];
+        _descending = parts[2] == 'desc';
+      }
+    }
+    if (mounted) _loadFirst();
   }
 
   Future<void> _loadFirst() async {
@@ -1592,6 +1607,10 @@ class _AllItemsTabState extends State<_AllItemsTab> {
                     _sortBy = choice.$1;
                     _sortLabel = choice.$2;
                   });
+                  PortableStore.setValue(
+                    'sort_${widget.parentId}',
+                    '$_sortBy|$_sortLabel|${_descending ? 'desc' : 'asc'}',
+                  );
                   _loadFirst();
                 },
                 itemBuilder: (_) => const [
@@ -1641,6 +1660,10 @@ class _AllItemsTabState extends State<_AllItemsTab> {
                 ),
                 onPressed: () {
                   setState(() => _descending = !_descending);
+                  PortableStore.setValue(
+                    'sort_${widget.parentId}',
+                    '$_sortBy|$_sortLabel|${_descending ? 'desc' : 'asc'}',
+                  );
                   _loadFirst();
                 },
               ),
@@ -1705,7 +1728,21 @@ class _FolderTabState extends State<_FolderTab> {
   String _sortBy = 'SortName';
   String _sortLabel = '文件名';
   bool _descending = false;
-  late Future<List<MediaItem>> _future = _load();
+  late Future<List<MediaItem>> _future = _restoreAndLoad();
+
+  Future<List<MediaItem>> _restoreAndLoad() async {
+    final saved = await PortableStore.getString('sort_${widget.parentId}');
+    if (saved != null) {
+      final parts = saved.split('|');
+      if (parts.length == 3) {
+        _sortBy = parts[0];
+        _sortLabel = parts[1];
+        _descending = parts[2] == 'desc';
+        if (mounted) setState(() {});
+      }
+    }
+    return _load();
+  }
 
   Future<List<MediaItem>> _load() => widget.api.folderChildren(
     widget.parentId,
@@ -1727,7 +1764,7 @@ class _FolderTabState extends State<_FolderTab> {
               backgroundColor: kBg,
               title: Text(
                 item.name,
-                style: const TextStyle(fontWeight: FontWeight.w800),
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
             body: _FolderTab(
@@ -1785,6 +1822,10 @@ class _FolderTabState extends State<_FolderTab> {
                           _sortLabel = choice.$2;
                           _future = _load();
                         });
+                        PortableStore.setValue(
+                          'sort_${widget.parentId}',
+                          '$_sortBy|$_sortLabel|${_descending ? 'desc' : 'asc'}',
+                        );
                       },
                       itemBuilder: (_) => const [
                         PopupMenuItem(
@@ -1839,6 +1880,10 @@ class _FolderTabState extends State<_FolderTab> {
                           _descending = !_descending;
                           _future = _load();
                         });
+                        PortableStore.setValue(
+                          'sort_${widget.parentId}',
+                          '$_sortBy|$_sortLabel|${_descending ? 'desc' : 'asc'}',
+                        );
                       },
                     ),
                     const Spacer(),
@@ -2001,7 +2046,7 @@ class _FolderCardState extends State<_FolderCard> {
             item.name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
           if (item.childCount != null)
             Text(
@@ -2099,7 +2144,7 @@ class _PosterCardState extends State<_PosterCard> {
                             style: const TextStyle(
                               color: Color(0xFF06231E),
                               fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -2121,7 +2166,7 @@ class _PosterCardState extends State<_PosterCard> {
             item.name,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
           if (item.productionYear != null)
             Text(
@@ -2376,8 +2421,8 @@ class _DetailPageState extends State<DetailPage> {
                             Text(
                               item.displayTitle,
                               style: const TextStyle(
-                                fontSize: 27,
-                                fontWeight: FontWeight.w800,
+                                fontSize: 32,
+                                fontWeight: FontWeight.w700,
                                 height: 1.15,
                               ),
                             ),
@@ -2507,17 +2552,17 @@ class _DetailPageState extends State<DetailPage> {
                         const Text(
                           '简介',
                           style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           item.overview!,
                           style: const TextStyle(
-                            color: Color(0xFFC7D2DF),
-                            height: 1.65,
-                            fontSize: 14.5,
+                            color: Color(0xFFD6DCE5),
+                            height: 1.6,
+                            fontSize: 16,
                           ),
                         ),
                       ],
@@ -2526,10 +2571,83 @@ class _DetailPageState extends State<DetailPage> {
                 ),
               if (item.isSeries)
                 SliverToBoxAdapter(child: _episodesSection()),
+              if (item.people.isNotEmpty)
+                SliverToBoxAdapter(child: _castSection(item)),
               const SliverToBoxAdapter(child: SizedBox(height: 36)),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _castSection(MediaItem item) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 30, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '演职人员',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 150,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: item.people.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 18),
+              itemBuilder: (context, i) {
+                final person = item.people[i];
+                return SizedBox(
+                  width: 96,
+                  child: Column(
+                    children: [
+                      ClipOval(
+                        child: SizedBox(
+                          width: 88,
+                          height: 88,
+                          child: Image.network(
+                            widget.api.posterUrl(person.id, maxWidth: 300),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: kSurfaceHi,
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.person_outline,
+                                color: kTextDim,
+                                size: 36,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        person.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                      if (person.role != null && person.role!.isNotEmpty)
+                        Text(
+                          person.role!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: kTextDim,
+                            fontSize: 12,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2568,7 +2686,7 @@ class _DetailPageState extends State<DetailPage> {
             children: [
               const Text(
                 '选集',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
               ),
               if (seasons.length > 1) ...[
                 const SizedBox(height: 12),
@@ -2596,7 +2714,7 @@ class _DetailPageState extends State<DetailPage> {
               // Horizontal episode cards (Pelagica-style): one row,
               // scroll sideways instead of a long vertical list.
               SizedBox(
-                height: 212,
+                height: 228,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: shown.length,
@@ -2628,7 +2746,7 @@ class _DetailPageState extends State<DetailPage> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    _posterImage(widget.api, ep, maxWidth: 640),
+                    _backdropImage(widget.api, ep, maxWidth: 800),
                     const Center(
                       child: Icon(
                         Icons.play_circle_fill_rounded,
@@ -2675,9 +2793,9 @@ class _DetailPageState extends State<DetailPage> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13.5,
-                height: 1.3,
+                fontWeight: FontWeight.w500,
+                fontSize: 15.5,
+                height: 1.35,
               ),
             ),
             if (ep.hasResume)
@@ -3078,7 +3196,7 @@ class _SettingsPageState extends State<SettingsPage> {
         title,
         style: const TextStyle(
           fontSize: 22,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -3149,7 +3267,7 @@ class _SettingsPageState extends State<SettingsPage> {
         backgroundColor: const Color(0xFF0B0E13),
         title: const Text(
           '设置',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
       body: Builder(
@@ -3672,7 +3790,7 @@ class _MpvConfigPageState extends State<MpvConfigPage> {
         backgroundColor: kBg,
         title: const Text(
           'mpv 配置',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
           TextButton(

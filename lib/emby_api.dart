@@ -280,7 +280,7 @@ class EmbyApi {
       'ParentId': parentId,
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Series,Video',
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'SortBy': sortBy,
       'SortOrder': descending ? 'Descending' : 'Ascending',
       'Limit': '$limit',
@@ -343,7 +343,7 @@ class EmbyApi {
       'ParentId': ?parentId,
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Episode,Video',
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'Limit': '$limit',
     });
     return _parseItems(j);
@@ -353,7 +353,7 @@ class EmbyApi {
   Future<List<MediaItem>> nextUpItems({int limit = 20}) async {
     final j = await _getJson('/Shows/NextUp', {
       'UserId': session.userId,
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'Limit': '$limit',
     });
     return _parseItems(j);
@@ -379,7 +379,7 @@ class EmbyApi {
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Series,Video',
       'Filters': 'IsFavorite',
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'SortBy': 'SortName',
       'SortOrder': 'Ascending',
       'Limit': '500',
@@ -427,7 +427,7 @@ class EmbyApi {
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Series,Video',
       'GenreIds': genreId,
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'SortBy': 'SortName',
       'SortOrder': 'Ascending',
       'Limit': '500',
@@ -441,7 +441,7 @@ class EmbyApi {
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Series,Video',
       'TagIds': tagId,
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'SortBy': 'SortName',
       'SortOrder': 'Ascending',
       'Limit': '500',
@@ -454,7 +454,7 @@ class EmbyApi {
     final j = await _getJson('/Users/${session.userId}/Items/Latest', {
       'ParentId': ?parentId,
       'IncludeItemTypes': 'Movie,Series,Video',
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'Limit': '$limit',
     });
     // /Items/Latest returns a bare array, not an {Items: [...]} envelope.
@@ -473,7 +473,7 @@ class EmbyApi {
       'SearchTerm': term,
       'Recursive': 'true',
       'IncludeItemTypes': 'Movie,Series,Video',
-      'Fields': 'Overview,UserData,Genres',
+      'Fields': 'Overview,UserData,Genres,People',
       'SortBy': 'SortName',
       'SortOrder': 'Ascending',
       'Limit': '$limit',
