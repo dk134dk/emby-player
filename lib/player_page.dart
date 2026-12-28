@@ -423,21 +423,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final size = await PortableStore.getDouble('sub_font_size');
       final opacity = await PortableStore.getDouble('sub_opacity');
       final border = await PortableStore.getDouble('sub_border_size');
-      var font = await PortableStore.getString('sub_font');
-    // Custom font file must be registered with Flutter's FontLoader;
-    // mpv's sub-fonts-dir does nothing for Flutter-rendered subtitles.
-    final fontFile = await PortableStore.getString('sub_font_file');
-    if (fontFile != null && fontFile.isNotEmpty) {
-      try {
-        final bytes = await File(fontFile).readAsBytes();
-        final loader = FontLoader('CustomSubFont')
-          ..addFont(Future.value(ByteData.view(bytes.buffer)));
-        await loader.load();
-        font = 'CustomSubFont';
-      } catch (_) {
-        // Fall back to system font choice.
-      }
-    }
+      final font = await PortableStore.getString('sub_font');
       if (size != null) {
         await platform.setProperty('sub-font-size', size.round().toString());
       }
